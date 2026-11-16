@@ -196,15 +196,19 @@ pub fn EventPage() -> impl IntoView {
                     })}
                     {can.reinstate.then(|| view! {
                         <ActionButton method="POST" url=at(path::event_reinstate) label="Reinstate" class="ghost"
-                            confirm="Reinstate this event? Signups open again, and the reply saying it was cancelled is removed." popover=true/>
+                            confirm="Reinstate this event? Signups open again, and the reply saying it was cancelled is removed."
+                            done="Event reinstated." popover=true/>
                     })}
-                    {can.cancel.then(|| view! {
-                        <ActionButton method="POST" url=at(path::event_cancel) label="Cancel event" class="danger"
-                            confirm="Cancel this event? Its Discord post stays, marked cancelled, and its thread gets a reply saying so. You can reinstate it until it starts."
-                            done="Event cancelled." popover=true/>
-                    })}
-                    {can.delete.then(|| view! {
-                        <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger" confirm="Remove this event?" popover=true/>
+                    {can.delete.then(|| if event.status == EventStatus::Posted {
+                        view! {
+                            <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger"
+                                confirm="Delete this posted event? It's marked cancelled: its Discord post stays with no buttons, and its thread gets a reply saying so. You can reinstate it until it starts."
+                                done="Event cancelled." popover=true/>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger" confirm="Remove this event?" popover=true/>
+                        }.into_any()
                     })}
                 }
             };
