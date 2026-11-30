@@ -68,6 +68,15 @@ pub fn Brand(#[prop(optional)] front: bool) -> impl IntoView {
     }
 }
 
+/// Where Marian's code is, from the `repository` in its Cargo.toml.
+const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// A quiet link to Marian's code, at the foot of the sidebar and the front page.
+#[component]
+pub fn SourceLink() -> impl IntoView {
+    view! { <a class="source-link" href=SOURCE_URL rel="external noopener">"Marian on GitHub"</a> }
+}
+
 /// The frame around every server page: sidebar, notices, then the page. A
 /// server that isn't there, or isn't theirs, gets one page of its own instead
 /// of a sidebar and panels that each say so.
@@ -207,6 +216,7 @@ fn shell(
                         },
                     )}
                 </div>
+                <SourceLink/>
             </aside>
             <main class="main" id="content">
                 {move || new_build.get().then(|| view! {

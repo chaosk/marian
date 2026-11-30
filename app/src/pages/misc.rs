@@ -3,7 +3,7 @@ use marian_types as dto;
 
 use crate::cache::{self, when};
 use crate::client;
-use crate::shell::Brand;
+use crate::shell::{Brand, SourceLink};
 use crate::widgets::Flash;
 use crate::{A, api, query, status, title};
 
@@ -48,6 +48,7 @@ fn landing(next: String) -> impl IntoView {
                         {(!invite.is_empty()).then(|| view! { <a class="ghost" href=invite.clone()>"Invite Marian"</a> })}
                     </div>
                 })}
+                <p class="legal"><SourceLink/></p>
             </main>
         </div>
     }
