@@ -185,6 +185,31 @@ pub(crate) fn lost(heading: &'static str, note: &'static str, front: bool) -> im
 
 type Read<T> = Resource<Result<T, crate::api::Failure>>;
 
+/// Whether the page was just opened: what it draws then fades in. Afterwards a
+/// part drawn again, after a change made on the page, just shows.
+fn page_entering() -> RwSignal<bool> {
+    let entering = RwSignal::new(true);
+    let pathname = use_location().pathname;
+    // Which opening a timer belongs to, so one from a page left early doesn't
+    // end the next page's.
+    let opened = StoredValue::new(0u32);
+    Effect::new(move |_| {
+        pathname.track();
+        entering.set(true);
+        opened.update_value(|n| *n += 1);
+        let this = opened.get_value();
+        set_timeout(
+            move || {
+                if opened.try_get_value() == Some(this) {
+                    entering.set(false);
+                }
+            },
+            std::time::Duration::from_millis(400),
+        );
+    });
+    entering
+}
+
 /// The sidebar, notices, and page of a server that opened.
 fn shell(
     me: Read<marian_types::Me>,
@@ -194,6 +219,7 @@ fn shell(
     server_title: Option<RwSignal<String>>,
     new_build: RwSignal<bool>,
 ) -> impl IntoView {
+    let entering = page_entering();
     view! {
         <a class="skip" href="#content">"Skip to content"</a>
         <div class="app">
@@ -228,7 +254,7 @@ fn shell(
                 })}
                 <Flash/>
                 {move || view! { <Live server=server_id.get()/> }}
-                <div class="page">
+                <div class=move || if entering.get() { "page entering" } else { "page" }>
                     <Outlet/>
                 </div>
             </main>

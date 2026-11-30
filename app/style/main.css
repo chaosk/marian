@@ -1060,7 +1060,9 @@ form.channel-create .field { flex: 0 1 280px; min-width: 0; }
 .guide h2 { font-size: 20px; margin: 22px 0 6px; }
 .guide p { margin: 0 0 8px; }
 .guide code { font-size: 0.95em; }
-.page > * { animation: rise 180ms ease; }
+/* Only as a page opens (`page_entering`): a part drawn again after a change
+   on the page shows without fading in. */
+.page.entering > * { animation: rise 180ms ease; }
 .gate, .doc { animation: rise 200ms ease; }
 @keyframes rise {
   from { opacity: 0; transform: translateY(8px); }
