@@ -1042,8 +1042,6 @@ form.channel-create .field { flex: 0 1 280px; min-width: 0; }
 .guide ul { margin: 0 0 8px; padding-left: 1.2em; }
 .guide li { margin: 0 0 4px; }
 .sidebar > a.invite { margin-top: auto; }
-.sidebar > .source-link { color: #9aa3ba; font-size: 12px; text-decoration: none; }
-.sidebar > .source-link:hover { color: white; text-decoration: underline; }
 .doc {
   max-width: 740px;
   margin: 0 auto;

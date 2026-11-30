@@ -71,7 +71,7 @@ pub fn Brand(#[prop(optional)] front: bool) -> impl IntoView {
 /// Where Marian's code is, from the `repository` in its Cargo.toml.
 const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
 
-/// A quiet link to Marian's code, at the foot of the sidebar and the front page.
+/// A link to Marian's code, in the account menu and on the front page.
 #[component]
 pub fn SourceLink() -> impl IntoView {
     view! { <a class="source-link" href=SOURCE_URL rel="external noopener">"Marian on GitHub"</a> }
@@ -216,7 +216,6 @@ fn shell(
                         },
                     )}
                 </div>
-                <SourceLink/>
             </aside>
             <main class="main" id="content">
                 {move || new_build.get().then(|| view! {

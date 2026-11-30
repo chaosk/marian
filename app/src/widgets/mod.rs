@@ -831,7 +831,8 @@ fn copy_text(text: String, field: NodeRef<leptos::html::Input>, copied: RwSignal
 #[cfg(not(feature = "hydrate"))]
 fn copy_text(_: String, _: NodeRef<leptos::html::Input>, _: RwSignal<Option<bool>>) {}
 
-/// The signed-in person's menu: reminders, Google Calendar, the feed, and sign out.
+/// The signed-in person's menu: reminders, Google Calendar, the feed, connected
+/// apps, Marian's code, and sign out.
 #[component]
 pub fn AccountMenu(base: String, membership: dto::Membership) -> impl IntoView {
     let url = StoredValue::new(api::path::membership(&crate::cache::server_now()));
@@ -940,6 +941,7 @@ pub fn AccountMenu(base: String, membership: dto::Membership) -> impl IntoView {
                 {google}
                 <CalendarFeed url=membership.calendar_url/>
                 <crate::A href=format!("{base}/apps")>"Connected apps"</crate::A>
+                <crate::shell::SourceLink/>
                 <form method="post" action="/logout">
                     <button type="submit">"Sign out"</button>
                 </form>
