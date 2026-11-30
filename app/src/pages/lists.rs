@@ -7,7 +7,7 @@ use marian_types as dto;
 use crate::cache::{self, Ready, show, when};
 use crate::format::{self, clock_of, status_label, window};
 use crate::widgets::Finder;
-use crate::{A, api, base, head, query, title};
+use crate::{A, api, base, head, title};
 
 /// Statuses an event can have, in the order the Status filter lists them.
 const STATUSES: &[&str] = &[
@@ -202,11 +202,22 @@ pub fn AllEvents() -> impl IntoView {
             },
         )
     });
+    // The address is gathered too: the page draws its search and filters from
+    // it, and two addresses can find the same events.
+    let address = leptos_router::hooks::use_query_map();
     when(
-        move || (server.get(), membership.get(), events.get()).ready(),
-        move |(server, membership, rows)| {
-            let q = query("q");
-            let filters = leptos_router::hooks::use_query_map().with_untracked(Filters::read);
+        move || {
+            (
+                server.get(),
+                membership.get(),
+                events.get(),
+                Some(Ok(address.get())),
+            )
+                .ready()
+        },
+        move |(server, membership, rows, address)| {
+            let q = address.get("q").unwrap_or_default();
+            let filters = Filters::read(&address);
             let clock = clock_of(&server);
             let base = base();
             let lines = rows
@@ -474,10 +485,13 @@ fn event_list(
             },
         )
     });
+    // The address is gathered too: the page draws its search from it, and two
+    // searches can find the same events.
+    let address = leptos_router::hooks::use_query_map();
     when(
-        move || (server.get(), events.get()).ready(),
-        move |(server, rows)| {
-            let q = query("q");
+        move || (server.get(), events.get(), Some(Ok(address.get()))).ready(),
+        move |(server, rows, address)| {
+            let q = address.get("q").unwrap_or_default();
             let clock = clock_of(&server);
             let base = base();
             let searchable = !rows.items.is_empty() || !q.is_empty();

@@ -214,6 +214,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 14px;
   font-weight: 600;
 }
+/* Its links (Connected apps, Marian on GitHub, Google Calendar to connect)
+   read like its buttons. */
+.account-menu .switcher-menu > a { font-size: 14px; font-weight: 600; }
 .account-menu .switcher-menu button:hover,
 .account-menu .switcher-menu a:hover { background: #f6f3ea; color: #243044; }
 .account-menu .switcher-menu button.reminder-toggle {
@@ -544,6 +547,11 @@ button:disabled,
 }
 .event-top h1 .inline-edit { padding: 4px 12px; margin-left: -12px; }
 .event-top h1 .pencil { width: 22px; height: 22px; }
+/* A long title took the row and left the actions one button wide, stacked
+   unevenly. They keep up to half the row, on one line when they fit. */
+.event-top > :first-child { min-width: 0; }
+.event-top h1 { overflow-wrap: anywhere; }
+.event-top > .actions { flex: 0 0 auto; max-width: 50%; justify-content: flex-end; margin-top: 0; }
 .when-lines { display: flex; flex-direction: column; }
 .when-lines .event-date, .when-lines .event-time { display: block; }
 .inline-anchor { position: relative; width: fit-content; max-width: 100%; }
@@ -1052,7 +1060,9 @@ form.channel-create .field { flex: 0 1 280px; min-width: 0; }
 .guide h2 { font-size: 20px; margin: 22px 0 6px; }
 .guide p { margin: 0 0 8px; }
 .guide code { font-size: 0.95em; }
-.page > * { animation: rise 180ms ease; }
+/* Only as a page opens (`page_entering`): a part drawn again after a change
+   on the page shows without fading in. */
+.page.entering > * { animation: rise 180ms ease; }
 .gate, .doc { animation: rise 200ms ease; }
 @keyframes rise {
   from { opacity: 0; transform: translateY(8px); }
@@ -1234,6 +1244,17 @@ label.setting-row:has(input:disabled) { cursor: default; }
 .confirm-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm-question { font-weight: 600; }
 .notice .confirm-inline { margin-top: 6px; }
+/* A question in a popover under its button (`popover` on ActionButton), so
+   the row the button sits in doesn't move. It opens leftward from the
+   button's right edge, since these sit at the right of a head. */
+.action-anchor .popover.confirm-pop { left: auto; right: 0; width: max-content; max-width: min(320px, 86vw); }
+.confirm-pop .confirm-inline { display: flex; justify-content: flex-end; }
+.confirm-pop .confirm-question { flex-basis: 100%; }
+@media (max-width: 900px) {
+  /* The head stacks on a phone, its buttons on the left: open rightward. */
+  .event-top > .actions { max-width: none; justify-content: flex-start; margin-top: 16px; }
+  .action-anchor .popover.confirm-pop { left: 0; right: auto; }
+}
 .attend-edit-actions .confirm-inline { justify-content: flex-end; width: 100%; }
 
 /* Leaving a page with unsaved work. */

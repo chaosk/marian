@@ -29,27 +29,62 @@ struct Slots {
     activity: Option<AnyView>,
 }
 
+/// The page around the slots. The parts drawn from the event follow `event`
+/// each on their own, so a change to it redraws them and not the sections
+/// with reads of their own, which would show placeholders while those load.
 fn layout(
     key: (String, String),
-    event: &dto::Event,
+    event: Signal<dto::Event>,
     clock: format::Clock,
     slots: Slots,
 ) -> impl IntoView + use<> {
-    let image = event.image_url.clone();
+    let k = key.clone();
+    let head = move || {
+        let event = event.get();
+        view! {
+            <EventTitle key=k.clone() event=event.clone()/>
+            <EventWhen key=k.clone() event=event.clone() clock=clock/>
+            <EventLocation key=k.clone() event=event.clone()/>
+        }
+    };
+    // Straight under the page, where whatever is drawn anew fades in: each
+    // follows only what it shows, not every change to the event.
+    let image_url = Memo::new(move |_| event.with(|event| event.image_url.clone()));
+    let image = move || {
+        image_url
+            .get()
+            .map(|url| view! { <img class="event-banner" src=url alt=""/> })
+    };
+    let k = key.clone();
+    let description = move || view! { <EventDescription key=k.clone() event=event.get()/> };
+    let creator = move || event.with(|event| event.creator.clone());
+    let k = key.clone();
+    let facts = move || {
+        let event = event.get();
+        let key = k.clone();
+        view! {
+            <p class="kicker">"Color"</p>
+            <EventColor key=key.clone() event=event.clone()/>
+            <p class="kicker">"Multiple responses"</p>
+            <MultipleToggle key=key.clone() event=event.clone()/>
+            <p class="kicker">"Event thread"</p>
+            <ThreadToggle key=key.clone() event=event.clone()/>
+            <p class="kicker">"Signups close"</p>
+            <EventCutoff key=key.clone() event=event.clone() clock=clock/>
+            <p class="kicker">"Repeats"</p>
+            <EventRepeat key=key.clone() event=event.clone() clock=clock/>
+        }
+    };
     view! {
         <div class="event-top">
-            <div>
-                <EventTitle key=key.clone() event=event.clone()/>
-                <EventWhen key=key.clone() event=event.clone() clock=clock/>
-                <EventLocation key=key.clone() event=event.clone()/>
-            </div>
+            <div>{head}</div>
             <div class="actions">{slots.actions}</div>
         </div>
         {slots.series_note}
-        {image.map(|url| view! { <img class="event-banner" src=url alt=""/> })}
+        {image}
         <div class="event-layout">
             <div class="event-main">
-                <EventDescription key=key.clone() event=event.clone()/>
+                {description}
                 {slots.attendance}
                 <section>
                     <div class="section-head"><h2>"Notifications & access"</h2></div>
@@ -70,19 +105,10 @@ fn layout(
             </div>
             <aside class="panel event-facts">
                 <p class="kicker">"Created by"</p>
-                <p>{event.creator.clone()}</p>
+                <p>{creator}</p>
                 <p class="kicker">"Channel"</p>
                 {slots.channel}
-                <p class="kicker">"Color"</p>
-                <EventColor key=key.clone() event=event.clone()/>
-                <p class="kicker">"Multiple responses"</p>
-                <MultipleToggle key=key.clone() event=event.clone()/>
-                <p class="kicker">"Event thread"</p>
-                <ThreadToggle key=key.clone() event=event.clone()/>
-                <p class="kicker">"Signups close"</p>
-                <EventCutoff key=key.clone() event=event.clone() clock=clock/>
-                <p class="kicker">"Repeats"</p>
-                <EventRepeat key=key.clone() event=event.clone() clock=clock/>
+                {facts}
                 <p class="kicker">"Status"</p>
                 {slots.status}
                 {slots.activity.map(|link| view! { <p class="kicker">"Activity"</p>{link} })}
@@ -108,65 +134,92 @@ pub fn EventPage() -> impl IntoView {
     let reminders = cache::listen(cache::reminders_scope(), cache::event_key);
     let roles = cache::listen(cache::roles_scope(), cache::server_key);
     let channels = cache::listen(cache::channels_scope(), cache::server_key);
+    // The page is drawn once for the event, and its parts follow `live`.
+    // Drawing it all again on every change to the event rebuilt the sections
+    // with reads of their own, which showed placeholders while they reloaded.
+    let opened = move || event.get().map(|result| result.map(|event| event.id));
     when(
-        move || (server.get(), event.get()).ready(),
-        move |(server, event)| {
+        move || (server.get(), opened()).ready(),
+        move |(server, _)| {
+            let Some(Ok(first)) = event.get_untracked() else {
+                return ().into_any();
+            };
+            let live = Memo::new(move |previous: Option<&dto::Event>| match event.get() {
+                Some(Ok(event)) => event,
+                _ => previous.cloned().unwrap_or_else(|| first.clone()),
+            });
             let clock = clock_of(&server);
             let now = format::now();
-            let here = format!("{}/events/{}", base(), event.id);
+            let event_id = live.with_untracked(|event| event.id.clone());
+            let here = format!("{}/events/{}", base(), event_id);
             let server_id = cache::server_now();
-            let at = |make: fn(&str, &str) -> String| make(&server_id, &event.id);
             let localize = localize_note(&server);
-            let key = (cache::server_now(), event.id.clone());
-            let series_note = event.series.as_ref().and_then(|series| {
-                (series.cadence != Cadence::Once).then(|| {
-                    let href = format!("{}/recurring/{}", base(), series.id);
-                    view! {
-                        <p class="notice info">
-                            "This is one date in a series. Changes here apply to this date only. "
-                            <A href=href>"See all dates."</A>" "
-                            <ApplyToSeries key=key.clone() event=event.clone()/>
-                        </p>
-                    }
-                    .into_any()
-                })
+            let key = (cache::server_now(), event_id.clone());
+            title(live.with_untracked(|event| event.title.clone()));
+            Effect::new(move |_| title(live.with(|event| event.title.clone())));
+            // Straight under the page, where whatever is drawn anew fades in:
+            // it follows only the series and whether the event can be edited.
+            let note_shows = Memo::new(move |_| {
+                live.with(|event| (event.series.clone(), event.can.edit, event.status))
             });
-            let can = event.can.clone();
-            title(event.title.clone());
-            let actions = view! {
-                <PostButtons key=key.clone() event=event.clone() clock=clock/>
-                {can.archive.then(|| view! {
-                    <ActionButton method="POST" url=at(path::event_archive) label="Archive" class="ghost"/>
-                })}
-                <ActionButton method="POST" url=at(path::event_duplicate) label="Duplicate" class="ghost"
-                    done=format!("Made a draft copy for {}, one week later.", clock.when(week_later(&clock, event.starts_at)))/>
-                {can.skip.then(|| view! {
-                    <ActionButton method="POST" url=at(path::event_skip) label="Skip this date" class="ghost"/>
-                })}
-                {can.delete.then(|| view! {
-                    <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger" confirm="Remove this event?"/>
-                })}
-            }
-            .into_any();
-            let status = view! {
-                <p>{status_label(event.status.as_str())}</p>
-                {(event.status == EventStatus::Scheduled).then_some(event.post_at).flatten().map(|at| view! {
-                    <p class="muted">"Posts "{clock.when(at)}</p>
-                })}
-            }
-            .into_any();
-            let slots = Slots {
-                actions,
-                series_note,
-                attendance: signups_cell(signups, members, roles).into_any(),
-                reminders: reminders_cell(key.clone(), event.clone(), reminders).into_any(),
-                roles: roles_cell(key.clone(), event.clone(), roles).into_any(),
-                embed: embed_cell(signups, roles, event.clone(), clock, here, localize, now).into_any(),
-                channel: channel_cell(key.clone(), event.clone(), channels).into_any(),
-                status,
-                activity: Some(view! { <p><A href=format!("{}/events/{}/activity", base(), event.id)>"See what happened"</A></p> }.into_any()),
+            let k = key.clone();
+            let series_note = move || {
+                note_shows.track();
+                let event = live.get_untracked();
+                event.series.as_ref().and_then(|series| {
+                    (series.cadence != Cadence::Once).then(|| {
+                        let href = format!("{}/recurring/{}", base(), series.id);
+                        view! {
+                            <p class="notice info">
+                                "This is one date in a series. Changes here apply to this date only. "
+                                <A href=href>"See all dates."</A>" "
+                                <ApplyToSeries key=k.clone() event=event.clone()/>
+                            </p>
+                        }
+                    })
+                })
             };
-            layout(key, &event, clock, slots)
+            let k = key.clone();
+            let actions = move || {
+                let event = live.get();
+                let can = event.can.clone();
+                let at = |make: fn(&str, &str) -> String| make(&server_id, &event.id);
+                view! {
+                    <PostButtons key=k.clone() event=event.clone() clock=clock/>
+                    {can.archive.then(|| view! {
+                        <ActionButton method="POST" url=at(path::event_archive) label="Archive" class="ghost"/>
+                    })}
+                    <ActionButton method="POST" url=at(path::event_duplicate) label="Duplicate" class="ghost"
+                        done=format!("Made a draft copy for {}, one week later.", clock.when(week_later(&clock, event.starts_at)))/>
+                    {can.skip.then(|| view! {
+                        <ActionButton method="POST" url=at(path::event_skip) label="Skip this date" class="ghost"/>
+                    })}
+                    {can.delete.then(|| view! {
+                        <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger" confirm="Remove this event?" popover=true/>
+                    })}
+                }
+            };
+            let status = move || {
+                let event = live.get();
+                view! {
+                    <p>{status_label(event.status.as_str())}</p>
+                    {(event.status == EventStatus::Scheduled).then_some(event.post_at).flatten().map(|at| view! {
+                        <p class="muted">"Posts "{clock.when(at)}</p>
+                    })}
+                }
+            };
+            let slots = Slots {
+                actions: actions.into_any(),
+                series_note: Some(series_note.into_any()),
+                attendance: signups_cell(signups, members, roles).into_any(),
+                reminders: reminders_cell(key.clone(), live, reminders).into_any(),
+                roles: roles_cell(key.clone(), live, roles).into_any(),
+                embed: embed_cell(signups, roles, live, clock, here, localize, now).into_any(),
+                channel: channel_cell(key.clone(), live, channels).into_any(),
+                status: status.into_any(),
+                activity: Some(view! { <p><A href=format!("{}/events/{}/activity", base(), event_id)>"See what happened"</A></p> }.into_any()),
+            };
+            layout(key, live.into(), clock, slots).into_any()
         },
     )
 }
@@ -273,31 +326,55 @@ pub fn NewEvent() -> impl IntoView {
             let channels = StoredValue::new(channels);
             let roles = StoredValue::new(roles);
             title("New event".to_string());
-            let page = move || {
-                let event = draft.event.get();
-                let options = draft.options.get();
-                let reminders = draft.reminders.get();
-                let key = (cache::server_now(), "new".to_string());
-                let signups = unsaved_signups(&options);
-                let slots = Slots {
-                    actions: view! { <PostButtons key=key.clone() event=event.clone() clock=clock/> }.into_any(),
-                    series_note: Some(view! {
-                        <p class="notice info">"Not saved yet. Nothing goes to Discord until you save or post it."</p>
-                    }
-                    .into_any()),
-                    attendance: view! {
-                        <SignupPanel server=key.0.clone() event="new".to_string() signups=signups.clone() roles=roles.get_value()/>
-                    }
-                    .into_any(),
-                    reminders: view! { <EventReminders key=key.clone() event=event.clone() reminders/> }.into_any(),
-                    roles: role_cells(key.clone(), &event, roles.get_value()).into_any(),
-                    embed: embed_view(&signups, &roles.get_value(), &event, clock, String::new(), localize, now).into_any(),
-                    channel: view! { <EventChannel key=key.clone() event=event.clone() channels=channels.get_value()/> }.into_any(),
-                    status: view! { <p>"Not saved yet"</p> }.into_any(),
-                    activity: None,
-                };
-                layout(key, &event, clock, slots)
+            // Each part follows the draft on its own. Drawing the whole page
+            // again for every change made everything straight under it fade in.
+            let key = (cache::server_now(), "new".to_string());
+            let event = draft.event;
+            let k = key.clone();
+            let actions =
+                move || view! { <PostButtons key=k.clone() event=event.get() clock=clock/> };
+            let k = key.clone();
+            let attendance = move || {
+                let signups = unsaved_signups(&draft.options.get());
+                view! { <SignupPanel server=k.0.clone() event="new".to_string() signups roles=roles.get_value()/> }
             };
+            let k = key.clone();
+            let reminders = move || {
+                view! { <EventReminders key=k.clone() event=event.get() reminders=draft.reminders.get()/> }
+            };
+            let k = key.clone();
+            let role_part = move || role_cells(k.clone(), &event.get(), roles.get_value());
+            let embed = move || {
+                let signups = unsaved_signups(&draft.options.get());
+                embed_view(
+                    &signups,
+                    &roles.get_value(),
+                    &event.get(),
+                    clock,
+                    String::new(),
+                    localize,
+                    now,
+                )
+            };
+            let k = key.clone();
+            let channel = move || {
+                view! { <EventChannel key=k.clone() event=event.get() channels=channels.get_value()/> }
+            };
+            let slots = Slots {
+                actions: actions.into_any(),
+                series_note: Some(view! {
+                    <p class="notice info">"Not saved yet. Nothing goes to Discord until you save or post it."</p>
+                }
+                .into_any()),
+                attendance: attendance.into_any(),
+                reminders: reminders.into_any(),
+                roles: role_part.into_any(),
+                embed: embed.into_any(),
+                channel: channel.into_any(),
+                status: view! { <p>"Not saved yet"</p> }.into_any(),
+                activity: None,
+            };
+            let page = layout(key, event.into(), clock, slots);
             view! {
                 <LeaveGuard dirty=draft.dirty/>
                 {page}
@@ -329,30 +406,35 @@ fn signups_cell(
 
 fn channel_cell(
     key: (String, String),
-    event: dto::Event,
+    event: Memo<dto::Event>,
     channels: Resource<Result<Vec<dto::Channel>, crate::api::Failure>>,
 ) -> impl IntoView {
     show(channels, move |channels| {
-        view! { <EventChannel key=key.clone() event=event.clone() channels/> }
+        let key = key.clone();
+        move || view! { <EventChannel key=key.clone() event=event.get() channels=channels.clone()/> }
     })
 }
 
 fn reminders_cell(
     key: (String, String),
-    event: dto::Event,
+    event: Memo<dto::Event>,
     reminders: Resource<Result<Vec<dto::Reminder>, crate::api::Failure>>,
 ) -> impl IntoView {
     show(reminders, move |reminders| {
-        view! { <EventReminders key=key.clone() event=event.clone() reminders/> }
+        let key = key.clone();
+        move || view! { <EventReminders key=key.clone() event=event.get() reminders=reminders.clone()/> }
     })
 }
 
 fn roles_cell(
     key: (String, String),
-    event: dto::Event,
+    event: Memo<dto::Event>,
     roles: Resource<Result<Vec<dto::Role>, crate::api::Failure>>,
 ) -> impl IntoView {
-    show(roles, move |roles| role_cells(key.clone(), &event, roles))
+    show(roles, move |roles| {
+        let key = key.clone();
+        move || role_cells(key.clone(), &event.get(), roles.clone())
+    })
 }
 
 pub(crate) fn role_cells(
@@ -395,7 +477,7 @@ fn week_later(
 fn embed_cell(
     signups: Resource<Result<dto::Signups, crate::api::Failure>>,
     roles: Resource<Result<Vec<dto::Role>, crate::api::Failure>>,
-    event: dto::Event,
+    event: Memo<dto::Event>,
     clock: format::Clock,
     here: String,
     localize: &'static str,
@@ -404,7 +486,18 @@ fn embed_cell(
     when(
         move || (signups.get(), roles.get()).ready(),
         move |(signups, roles)| {
-            embed_view(&signups, &roles, &event, clock, here.clone(), localize, now)
+            let here = here.clone();
+            move || {
+                embed_view(
+                    &signups,
+                    &roles,
+                    &event.get(),
+                    clock,
+                    here.clone(),
+                    localize,
+                    now,
+                )
+            }
         },
     )
 }

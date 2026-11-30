@@ -256,16 +256,10 @@ pub fn show<T, V>(
     render: impl Fn(T) -> V + Send + Sync + 'static,
 ) -> impl IntoView
 where
-    T: Clone + Send + Sync + 'static,
+    T: Clone + PartialEq + Send + Sync + 'static,
     V: IntoView + 'static,
 {
-    view! {
-        <Transition fallback=loading>
-            <ErrorBoundary fallback=failed>
-                {move || resource.get().map(|result| result.map(|value| render(value).into_any()))}
-            </ErrorBoundary>
-        </Transition>
-    }
+    when(move || resource.get(), render)
 }
 
 fn loading() -> impl IntoView {
@@ -361,18 +355,38 @@ impl_ready!(0: A, 1: B, 2: C, 3: D, 4: E, 5: F);
 
 /// Renders when `gather` has every read it needs. Start the resources first
 /// so they run together, then pass `(a.get(), b.get(), …).ready()`.
+///
+/// It draws again only when what it read changed. Every in-page change marks
+/// all reads stale, and each refetch hands back a fresh copy even when nothing
+/// in it moved. Drawing again for that rebuilt everything inside, and a part
+/// with a read of its own still on its way showed its placeholder meanwhile.
 pub fn when<T, V>(
     gather: impl Fn() -> Option<Result<T, Failure>> + Send + Sync + 'static,
     render: impl Fn(T) -> V + Send + Sync + 'static,
 ) -> impl IntoView
 where
-    T: Clone + Send + Sync + 'static,
+    T: Clone + PartialEq + Send + Sync + 'static,
     V: IntoView + 'static,
 {
+    let gather = std::sync::Arc::new(gather);
+    let render = std::sync::Arc::new(render);
     view! {
         <Transition fallback=loading>
             <ErrorBoundary fallback=failed>
-                {move || gather().map(|result| result.map(|value| render(value).into_any()))}
+                {
+                    // Made inside the Transition, so its resource reads count
+                    // toward it, as in `when_once`.
+                    let gather = std::sync::Arc::clone(&gather);
+                    let render = std::sync::Arc::clone(&render);
+                    let latest = Memo::new(move |_| gather());
+                    // Drawn untracked: what `render` reads as it builds the
+                    // view, like the address, mustn't draw it all again.
+                    move || {
+                        latest.get().map(|result| {
+                            result.map(|value| untrack(|| render(value).into_any()))
+                        })
+                    }
+                }
             </ErrorBoundary>
         </Transition>
     }
@@ -405,7 +419,12 @@ where
                         Some(Some(Ok(value))) => Some(Ok(value.clone())),
                         _ => gather(),
                     });
-                    move || kept.get().map(|result| result.map(|value| render(value).into_any()))
+                    // Drawn untracked, as in `when`.
+                    move || {
+                        kept.get().map(|result| {
+                            result.map(|value| untrack(|| render(value).into_any()))
+                        })
+                    }
                 }
             </ErrorBoundary>
         </Transition>

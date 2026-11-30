@@ -97,7 +97,7 @@ fn preset_card(preset: dto::Preset, editing: RwSignal<Option<String>>) -> impl I
                 {(!preset.default).then(|| view! {
                     <ActionButton method="POST" url=path::preset_default(&cache::server_now(), &id) label="Make default" class="ghost" done=""/>
                     <ActionButton method="DELETE" url=path::preset(&cache::server_now(), &id) label="Delete" class="danger"
-                        confirm=format!("Delete the {} preset? Events keep their types.", preset.name)/>
+                        confirm=format!("Delete the {} preset? Events keep their types.", preset.name) popover=true/>
                 })}
             </div>
         </article>
@@ -427,7 +427,7 @@ fn type_row(item: dto::LibraryItem, editing: RwSignal<Option<String>>) -> impl I
                 }>"Edit"</button>
                 {unused.then(|| view! {
                     <ActionButton method="DELETE" url=path::library_type(&cache::server_now(), &id) label="Delete" class="danger"
-                        confirm=format!("Delete {} from the library?", item.name)/>
+                        confirm=format!("Delete {} from the library?", item.name) popover=true/>
                 })}
             </span>
         </div>

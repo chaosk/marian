@@ -215,6 +215,11 @@ pub fn ActionButton(
     /// What the toast says after a successful change. Empty means no toast.
     #[prop(optional, into)]
     done: Option<String>,
+    /// Ask the question in a popover under the button, which stays put, rather
+    /// than in its place: for a row of buttons that shouldn't move, like a
+    /// page's head. A press outside it backs out, as Cancel does.
+    #[prop(optional)]
+    popover: bool,
 ) -> impl IntoView {
     let problem = RwSignal::new(String::new());
     let said = done.unwrap_or_else(|| {
@@ -274,6 +279,50 @@ pub fn ActionButton(
     };
     let confirm_class = format!("{class} confirm-yes");
     let focus = FocusBack::new();
+    if popover {
+        let label = StoredValue::new(label);
+        let confirm_class = StoredValue::new(confirm_class);
+        // The button stays drawn, so focus goes straight back to it.
+        let close = move || {
+            asking.set(false);
+            if let Some(button) = focus.trigger.get_untracked() {
+                let _ = button.focus();
+            }
+        };
+        // A press anywhere else backs out, and focus stays where it landed.
+        let root = NodeRef::<leptos::html::Div>::new();
+        close_on_outside_press(
+            root,
+            move || asking.get_untracked(),
+            move || asking.set(false),
+        );
+        return view! {
+            <div class="inline-anchor action-anchor" node_ref=root>
+                <button type="button" class=class node_ref=focus.trigger
+                    aria-expanded=move || if asking.get() { "true" } else { "false" }
+                    disabled=move || run.pending().get()
+                    on:click=move |ev| if asking.get_untracked() { close() } else { press(ev) }>
+                    {label.get_value()}
+                </button>
+                {move || asking.get().then(|| view! {
+                    <div class="popover confirm-pop">
+                        <InlineConfirm question=question.get_value() yes=label.get_value()
+                            class=confirm_class.get_value()
+                            on_yes=Callback::new(move |_| {
+                                close();
+                                send.with_value(|send| send());
+                            })
+                            on_no=Callback::new(move |_| close())/>
+                    </div>
+                })}
+            </div>
+            {move || {
+                let text = problem.get();
+                (!text.is_empty()).then(|| view! { <span class="error inline" role="alert">{text}</span> })
+            }}
+        }
+        .into_any();
+    }
     view! {
         {move || if asking.get() {
             view! {
@@ -301,6 +350,7 @@ pub fn ActionButton(
             (!text.is_empty()).then(|| view! { <span class="error inline" role="alert">{text}</span> })
         }}
     }
+    .into_any()
 }
 
 /// Focus for a control that an editor or a question replaces while it's open.
@@ -831,7 +881,8 @@ fn copy_text(text: String, field: NodeRef<leptos::html::Input>, copied: RwSignal
 #[cfg(not(feature = "hydrate"))]
 fn copy_text(_: String, _: NodeRef<leptos::html::Input>, _: RwSignal<Option<bool>>) {}
 
-/// The signed-in person's menu: reminders, Google Calendar, the feed, and sign out.
+/// The signed-in person's menu: reminders, Google Calendar, the feed, connected
+/// apps, Marian's code, and sign out.
 #[component]
 pub fn AccountMenu(base: String, membership: dto::Membership) -> impl IntoView {
     let url = StoredValue::new(api::path::membership(&crate::cache::server_now()));
@@ -940,6 +991,7 @@ pub fn AccountMenu(base: String, membership: dto::Membership) -> impl IntoView {
                 {google}
                 <CalendarFeed url=membership.calendar_url/>
                 <crate::A href=format!("{base}/apps")>"Connected apps"</crate::A>
+                <crate::shell::SourceLink/>
                 <form method="post" action="/logout">
                     <button type="submit">"Sign out"</button>
                 </form>

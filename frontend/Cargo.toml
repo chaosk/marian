@@ -4,6 +4,7 @@ version = "0.14.3"
 edition = "2024"
 description = "Hydrates Marian's dashboard in the browser"
 license = "MIT"
+repository = "https://github.com/chaosk/marian"
 publish = false
 
 [lib]

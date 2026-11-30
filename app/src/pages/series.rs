@@ -5,17 +5,20 @@ use crate::cache::{self, Ready, when};
 use crate::format::{self, cadence_label, clock_of, status_label};
 use crate::pages::lists::table_pager;
 use crate::widgets::{ActionButton, Finder};
-use crate::{A, base, client, query, title};
+use crate::{A, base, client, title};
 use marian_types::{Cadence, EventStatus};
 
 #[component]
 pub fn Recurring() -> impl IntoView {
     let server = cache::listen(cache::server_scope(), cache::server_key);
     let series = cache::listen(cache::series_list_scope(), cache::server_key);
-    let q = query("q");
+    // The search is in the address and filters here, with nothing to fetch, so
+    // the address is gathered with the series: a new search draws the list.
+    let address = leptos_router::hooks::use_query_map();
     when(
-        move || (server.get(), series.get()).ready(),
-        move |(server, series)| {
+        move || (server.get(), series.get(), Some(Ok(address.get()))).ready(),
+        move |(server, series, address)| {
+            let q = address.get("q").unwrap_or_default();
             let clock = clock_of(&server);
             let base = base();
             let needle = q.trim().to_lowercase();
@@ -170,7 +173,7 @@ pub fn SeriesPage() -> impl IntoView {
                     {series.active.then(|| view! {
                         <div class="actions">
                             <ActionButton method="POST" url=crate::api::path::series_end(&server_id, &series.id) label="End series"
-                                class="danger" confirm="End the series? Dates that haven't gone out are skipped."/>
+                                class="danger" confirm="End the series? Dates that haven't gone out are skipped." popover=true/>
                         </div>
                     })}
                 </div>
