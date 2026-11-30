@@ -315,7 +315,7 @@ fn approval_panel(
             <div class="inline-actions approval-answers">
                 {days}
                 <ActionButton method="POST" url=url.clone() body="{}" label="Skip this week" class="danger"
-                    confirm="Skip this week? No event posts." done="Skipped this week."/>
+                    confirm="Skip this week? No event posts." done="Skipped this week." popover=true/>
             </div>
         }
         .into_any()
