@@ -552,6 +552,9 @@ button:disabled,
 .event-top > :first-child { min-width: 0; }
 .event-top h1 { overflow-wrap: anywhere; }
 .event-top > .actions { flex: 0 0 auto; max-width: 50%; justify-content: flex-end; margin-top: 0; }
+/* A question opened in place of a button stands taller than the buttons
+   beside it: they keep their height and line up with its answers. */
+.event-top > .actions, .page-head .actions { align-items: flex-end; }
 .when-lines { display: flex; flex-direction: column; }
 .when-lines .event-date, .when-lines .event-time { display: block; }
 .inline-anchor { position: relative; width: fit-content; max-width: 100%; }
