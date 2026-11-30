@@ -1237,6 +1237,15 @@ label.setting-row:has(input:disabled) { cursor: default; }
 .confirm-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm-question { font-weight: 600; }
 .notice .confirm-inline { margin-top: 6px; }
+/* Beside a page's title, a question on one line squeezed the title's column:
+   it wraps above its buttons in a narrow block on the right instead. */
+.page-head .confirm-inline { max-width: 34ch; justify-content: flex-end; }
+.page-head .confirm-question { flex-basis: 100%; text-align: right; }
+@media (max-width: 900px) {
+  /* The head stacks on a phone, so the question starts on the left. */
+  .page-head .confirm-inline { max-width: none; justify-content: flex-start; }
+  .page-head .confirm-question { text-align: left; }
+}
 .attend-edit-actions .confirm-inline { justify-content: flex-end; width: 100%; }
 
 /* Leaving a page with unsaved work. */
