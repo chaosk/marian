@@ -214,6 +214,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 14px;
   font-weight: 600;
 }
+/* Its links (Connected apps, Marian on GitHub, Google Calendar to connect)
+   read like its buttons. */
+.account-menu .switcher-menu > a { font-size: 14px; font-weight: 600; }
 .account-menu .switcher-menu button:hover,
 .account-menu .switcher-menu a:hover { background: #f6f3ea; color: #243044; }
 .account-menu .switcher-menu button.reminder-toggle {
