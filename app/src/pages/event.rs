@@ -47,9 +47,12 @@ fn layout(
             <EventLocation key=k.clone() event=event.clone()/>
         }
     };
+    // Straight under the page, where whatever is drawn anew fades in: each
+    // follows only what it shows, not every change to the event.
+    let image_url = Memo::new(move |_| event.with(|event| event.image_url.clone()));
     let image = move || {
-        event
-            .with(|event| event.image_url.clone())
+        image_url
+            .get()
             .map(|url| view! { <img class="event-banner" src=url alt=""/> })
     };
     let k = key.clone();
@@ -154,9 +157,15 @@ pub fn EventPage() -> impl IntoView {
             let key = (cache::server_now(), event_id.clone());
             title(live.with_untracked(|event| event.title.clone()));
             Effect::new(move |_| title(live.with(|event| event.title.clone())));
+            // Straight under the page, where whatever is drawn anew fades in:
+            // it follows only the series and whether the event can be edited.
+            let note_shows = Memo::new(move |_| {
+                live.with(|event| (event.series.clone(), event.can.edit, event.status))
+            });
             let k = key.clone();
             let series_note = move || {
-                let event = live.get();
+                note_shows.track();
+                let event = live.get_untracked();
                 event.series.as_ref().and_then(|series| {
                     (series.cadence != Cadence::Once).then(|| {
                         let href = format!("{}/recurring/{}", base(), series.id);
@@ -317,31 +326,55 @@ pub fn NewEvent() -> impl IntoView {
             let channels = StoredValue::new(channels);
             let roles = StoredValue::new(roles);
             title("New event".to_string());
-            let page = move || {
-                let event = draft.event.get();
-                let options = draft.options.get();
-                let reminders = draft.reminders.get();
-                let key = (cache::server_now(), "new".to_string());
-                let signups = unsaved_signups(&options);
-                let slots = Slots {
-                    actions: view! { <PostButtons key=key.clone() event=event.clone() clock=clock/> }.into_any(),
-                    series_note: Some(view! {
-                        <p class="notice info">"Not saved yet. Nothing goes to Discord until you save or post it."</p>
-                    }
-                    .into_any()),
-                    attendance: view! {
-                        <SignupPanel server=key.0.clone() event="new".to_string() signups=signups.clone() roles=roles.get_value()/>
-                    }
-                    .into_any(),
-                    reminders: view! { <EventReminders key=key.clone() event=event.clone() reminders/> }.into_any(),
-                    roles: role_cells(key.clone(), &event, roles.get_value()).into_any(),
-                    embed: embed_view(&signups, &roles.get_value(), &event, clock, String::new(), localize, now).into_any(),
-                    channel: view! { <EventChannel key=key.clone() event=event.clone() channels=channels.get_value()/> }.into_any(),
-                    status: view! { <p>"Not saved yet"</p> }.into_any(),
-                    activity: None,
-                };
-                layout(key, Signal::stored(event), clock, slots)
+            // Each part follows the draft on its own. Drawing the whole page
+            // again for every change made everything straight under it fade in.
+            let key = (cache::server_now(), "new".to_string());
+            let event = draft.event;
+            let k = key.clone();
+            let actions =
+                move || view! { <PostButtons key=k.clone() event=event.get() clock=clock/> };
+            let k = key.clone();
+            let attendance = move || {
+                let signups = unsaved_signups(&draft.options.get());
+                view! { <SignupPanel server=k.0.clone() event="new".to_string() signups roles=roles.get_value()/> }
             };
+            let k = key.clone();
+            let reminders = move || {
+                view! { <EventReminders key=k.clone() event=event.get() reminders=draft.reminders.get()/> }
+            };
+            let k = key.clone();
+            let role_part = move || role_cells(k.clone(), &event.get(), roles.get_value());
+            let embed = move || {
+                let signups = unsaved_signups(&draft.options.get());
+                embed_view(
+                    &signups,
+                    &roles.get_value(),
+                    &event.get(),
+                    clock,
+                    String::new(),
+                    localize,
+                    now,
+                )
+            };
+            let k = key.clone();
+            let channel = move || {
+                view! { <EventChannel key=k.clone() event=event.get() channels=channels.get_value()/> }
+            };
+            let slots = Slots {
+                actions: actions.into_any(),
+                series_note: Some(view! {
+                    <p class="notice info">"Not saved yet. Nothing goes to Discord until you save or post it."</p>
+                }
+                .into_any()),
+                attendance: attendance.into_any(),
+                reminders: reminders.into_any(),
+                roles: role_part.into_any(),
+                embed: embed.into_any(),
+                channel: channel.into_any(),
+                status: view! { <p>"Not saved yet"</p> }.into_any(),
+                activity: None,
+            };
+            let page = layout(key, event.into(), clock, slots);
             view! {
                 <LeaveGuard dirty=draft.dirty/>
                 {page}
