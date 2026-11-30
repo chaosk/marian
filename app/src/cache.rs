@@ -379,7 +379,13 @@ where
                     let gather = std::sync::Arc::clone(&gather);
                     let render = std::sync::Arc::clone(&render);
                     let latest = Memo::new(move |_| gather());
-                    move || latest.get().map(|result| result.map(|value| render(value).into_any()))
+                    // Drawn untracked: what `render` reads as it builds the
+                    // view, like the address, mustn't draw it all again.
+                    move || {
+                        latest.get().map(|result| {
+                            result.map(|value| untrack(|| render(value).into_any()))
+                        })
+                    }
                 }
             </ErrorBoundary>
         </Transition>
@@ -413,7 +419,12 @@ where
                         Some(Some(Ok(value))) => Some(Ok(value.clone())),
                         _ => gather(),
                     });
-                    move || kept.get().map(|result| result.map(|value| render(value).into_any()))
+                    // Drawn untracked, as in `when`.
+                    move || {
+                        kept.get().map(|result| {
+                            result.map(|value| untrack(|| render(value).into_any()))
+                        })
+                    }
                 }
             </ErrorBoundary>
         </Transition>
