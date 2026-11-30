@@ -552,9 +552,6 @@ button:disabled,
 .event-top > :first-child { min-width: 0; }
 .event-top h1 { overflow-wrap: anywhere; }
 .event-top > .actions { flex: 0 0 auto; max-width: 50%; justify-content: flex-end; margin-top: 0; }
-/* A question opened in place of a button stands taller than the buttons
-   beside it: they keep their height and line up with its answers. */
-.event-top > .actions, .page-head .actions { align-items: flex-end; }
 .when-lines { display: flex; flex-direction: column; }
 .when-lines .event-date, .when-lines .event-time { display: block; }
 .inline-anchor { position: relative; width: fit-content; max-width: 100%; }
@@ -1245,15 +1242,16 @@ label.setting-row:has(input:disabled) { cursor: default; }
 .confirm-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm-question { font-weight: 600; }
 .notice .confirm-inline { margin-top: 6px; }
-/* Beside a page's title, a question on one line squeezed the title's column:
-   it wraps above its buttons in a narrow block on the right instead. */
-.page-head .confirm-inline, .event-top .confirm-inline { max-width: 34ch; justify-content: flex-end; }
-.page-head .confirm-question, .event-top .confirm-question { flex-basis: 100%; text-align: right; }
+/* A question in a popover under its button (`popover` on ActionButton), so
+   the row the button sits in doesn't move. It opens leftward from the
+   button's right edge, since these sit at the right of a head. */
+.action-anchor .popover.confirm-pop { left: auto; right: 0; width: max-content; max-width: min(320px, 86vw); }
+.confirm-pop .confirm-inline { display: flex; justify-content: flex-end; }
+.confirm-pop .confirm-question { flex-basis: 100%; }
 @media (max-width: 900px) {
-  /* The head stacks on a phone, so the question starts on the left. */
-  .page-head .confirm-inline, .event-top .confirm-inline { max-width: none; justify-content: flex-start; }
-  .page-head .confirm-question, .event-top .confirm-question { text-align: left; }
+  /* The head stacks on a phone, its buttons on the left: open rightward. */
   .event-top > .actions { max-width: none; justify-content: flex-start; margin-top: 16px; }
+  .action-anchor .popover.confirm-pop { left: 0; right: auto; }
 }
 .attend-edit-actions .confirm-inline { justify-content: flex-end; width: 100%; }
 

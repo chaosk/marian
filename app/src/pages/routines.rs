@@ -588,7 +588,7 @@ pub fn RoutinePage() -> impl IntoView {
                     <div class="actions">
                         {routine.active.then(|| view! {
                             <ActionButton method="POST" url=crate::api::path::routine_stop(&server_id, &routine.id) label="Stop"
-                                class="danger" confirm="Stop this routine? No more polls go out."/>
+                                class="danger" confirm="Stop this routine? No more polls go out." popover=true/>
                         })}
                     </div>
                 </div>

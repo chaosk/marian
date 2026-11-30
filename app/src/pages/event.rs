@@ -144,7 +144,7 @@ pub fn EventPage() -> impl IntoView {
                     <ActionButton method="POST" url=at(path::event_skip) label="Skip this date" class="ghost"/>
                 })}
                 {can.delete.then(|| view! {
-                    <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger" confirm="Remove this event?"/>
+                    <ActionButton method="DELETE" url=at(path::event) label="Delete" class="danger" confirm="Remove this event?" popover=true/>
                 })}
             }
             .into_any();

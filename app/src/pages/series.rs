@@ -170,7 +170,7 @@ pub fn SeriesPage() -> impl IntoView {
                     {series.active.then(|| view! {
                         <div class="actions">
                             <ActionButton method="POST" url=crate::api::path::series_end(&server_id, &series.id) label="End series"
-                                class="danger" confirm="End the series? Dates that haven't gone out are skipped."/>
+                                class="danger" confirm="End the series? Dates that haven't gone out are skipped." popover=true/>
                         </div>
                     })}
                 </div>

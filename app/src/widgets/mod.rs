@@ -215,6 +215,11 @@ pub fn ActionButton(
     /// What the toast says after a successful change. Empty means no toast.
     #[prop(optional, into)]
     done: Option<String>,
+    /// Ask the question in a popover under the button, which stays put, rather
+    /// than in its place: for a row of buttons that shouldn't move, like a
+    /// page's head.
+    #[prop(optional)]
+    popover: bool,
 ) -> impl IntoView {
     let problem = RwSignal::new(String::new());
     let said = done.unwrap_or_else(|| {
@@ -274,6 +279,43 @@ pub fn ActionButton(
     };
     let confirm_class = format!("{class} confirm-yes");
     let focus = FocusBack::new();
+    if popover {
+        let label = StoredValue::new(label);
+        let confirm_class = StoredValue::new(confirm_class);
+        // The button stays drawn, so focus goes straight back to it.
+        let close = move || {
+            asking.set(false);
+            if let Some(button) = focus.trigger.get_untracked() {
+                let _ = button.focus();
+            }
+        };
+        return view! {
+            <span class="inline-anchor action-anchor">
+                <button type="button" class=class node_ref=focus.trigger
+                    aria-expanded=move || if asking.get() { "true" } else { "false" }
+                    disabled=move || run.pending().get()
+                    on:click=move |ev| if asking.get_untracked() { close() } else { press(ev) }>
+                    {label.get_value()}
+                </button>
+                {move || asking.get().then(|| view! {
+                    <div class="popover confirm-pop">
+                        <InlineConfirm question=question.get_value() yes=label.get_value()
+                            class=confirm_class.get_value()
+                            on_yes=Callback::new(move |_| {
+                                close();
+                                send.with_value(|send| send());
+                            })
+                            on_no=Callback::new(move |_| close())/>
+                    </div>
+                })}
+            </span>
+            {move || {
+                let text = problem.get();
+                (!text.is_empty()).then(|| view! { <span class="error inline" role="alert">{text}</span> })
+            }}
+        }
+        .into_any();
+    }
     view! {
         {move || if asking.get() {
             view! {
@@ -301,6 +343,7 @@ pub fn ActionButton(
             (!text.is_empty()).then(|| view! { <span class="error inline" role="alert">{text}</span> })
         }}
     }
+    .into_any()
 }
 
 /// Focus for a control that an editor or a question replaces while it's open.
