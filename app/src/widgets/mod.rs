@@ -217,7 +217,7 @@ pub fn ActionButton(
     done: Option<String>,
     /// Ask the question in a popover under the button, which stays put, rather
     /// than in its place: for a row of buttons that shouldn't move, like a
-    /// page's head.
+    /// page's head. A press outside it backs out, as Cancel does.
     #[prop(optional)]
     popover: bool,
 ) -> impl IntoView {
@@ -289,8 +289,15 @@ pub fn ActionButton(
                 let _ = button.focus();
             }
         };
+        // A press anywhere else backs out, and focus stays where it landed.
+        let root = NodeRef::<leptos::html::Div>::new();
+        close_on_outside_press(
+            root,
+            move || asking.get_untracked(),
+            move || asking.set(false),
+        );
         return view! {
-            <span class="inline-anchor action-anchor">
+            <div class="inline-anchor action-anchor" node_ref=root>
                 <button type="button" class=class node_ref=focus.trigger
                     aria-expanded=move || if asking.get() { "true" } else { "false" }
                     disabled=move || run.pending().get()
@@ -308,7 +315,7 @@ pub fn ActionButton(
                             on_no=Callback::new(move |_| close())/>
                     </div>
                 })}
-            </span>
+            </div>
             {move || {
                 let text = problem.get();
                 (!text.is_empty()).then(|| view! { <span class="error inline" role="alert">{text}</span> })
