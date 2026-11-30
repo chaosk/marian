@@ -547,6 +547,11 @@ button:disabled,
 }
 .event-top h1 .inline-edit { padding: 4px 12px; margin-left: -12px; }
 .event-top h1 .pencil { width: 22px; height: 22px; }
+/* A long title took the row and left the actions one button wide, stacked
+   unevenly. They keep up to half the row, on one line when they fit. */
+.event-top > :first-child { min-width: 0; }
+.event-top h1 { overflow-wrap: anywhere; }
+.event-top > .actions { flex: 0 0 auto; max-width: 50%; justify-content: flex-end; margin-top: 0; }
 .when-lines { display: flex; flex-direction: column; }
 .when-lines .event-date, .when-lines .event-time { display: block; }
 .inline-anchor { position: relative; width: fit-content; max-width: 100%; }
@@ -1239,12 +1244,13 @@ label.setting-row:has(input:disabled) { cursor: default; }
 .notice .confirm-inline { margin-top: 6px; }
 /* Beside a page's title, a question on one line squeezed the title's column:
    it wraps above its buttons in a narrow block on the right instead. */
-.page-head .confirm-inline { max-width: 34ch; justify-content: flex-end; }
-.page-head .confirm-question { flex-basis: 100%; text-align: right; }
+.page-head .confirm-inline, .event-top .confirm-inline { max-width: 34ch; justify-content: flex-end; }
+.page-head .confirm-question, .event-top .confirm-question { flex-basis: 100%; text-align: right; }
 @media (max-width: 900px) {
   /* The head stacks on a phone, so the question starts on the left. */
-  .page-head .confirm-inline { max-width: none; justify-content: flex-start; }
-  .page-head .confirm-question { text-align: left; }
+  .page-head .confirm-inline, .event-top .confirm-inline { max-width: none; justify-content: flex-start; }
+  .page-head .confirm-question, .event-top .confirm-question { text-align: left; }
+  .event-top > .actions { max-width: none; justify-content: flex-start; margin-top: 16px; }
 }
 .attend-edit-actions .confirm-inline { justify-content: flex-end; width: 100%; }
 
