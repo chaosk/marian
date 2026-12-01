@@ -840,9 +840,8 @@ img.avatar { object-fit: cover; background: rgba(28, 25, 21, 0.08); }
 .d-links { margin: 0 0 8px; }
 .d-links a { color: #00a8fc; }
 .d-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; margin-top: 8px; }
-.d-field-name, .d-field-value, .d-foot { margin: 0; }
+.d-field-name, .d-field-value { margin: 0; }
 .d-field-value { margin-top: 4px; white-space: pre-wrap; color: #dbdee1; }
-.d-foot { margin-top: 12px; color: #b5bac1; font-size: 12px; }
 .d-image { display: block; max-width: 100%; margin-top: 12px; border-radius: 4px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
 .discord button, .d-btn {

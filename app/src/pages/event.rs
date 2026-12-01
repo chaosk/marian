@@ -617,7 +617,6 @@ fn embed_view(
                     {(event.status != EventStatus::Posted).then(|| view! { <p class="d-desc"><em>{status_label(event.status.as_str())}</em></p> })}
                     <div class="d-fields">{fields}</div>
                     {image.as_ref().map(|url| view! { <img class="d-image" src=url.clone() alt=""/> })}
-                    <p class="d-foot">"Created by "{event.creator.clone()}</p>
                 </div>
                 <div class="btn-row">
                     {(!finished).then_some(buttons)}

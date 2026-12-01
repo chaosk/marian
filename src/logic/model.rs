@@ -192,7 +192,6 @@ pub struct DiscordView {
     pub body: String,
     pub color: u32,
     pub fields: Vec<DiscordField>,
-    pub footer: String,
     pub image_url: Option<String>,
     pub buttons: Vec<DiscordButton>,
     pub mention_everyone: bool,
