@@ -1267,7 +1267,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_connected_calendar_tracks_created_and_accepted_events() {
+    async fn a_connected_calendar_tracks_only_accepted_events() {
         let mut conn = store::open_memory().await.unwrap();
         conn.batch_execute(
             "
@@ -1281,15 +1281,19 @@ mod tests {
             INSERT INTO events (public_id, guild_id, channel_id, title, description, starts_at, duration_minutes, status, created_by, created_at, updated_at) VALUES
               ('01900000-0000-7000-8000-000000000001', 1, 1, 'Nell hosts', 'Bring dice.', '2026-10-14T18:00:00Z', 90, 'posted', 1, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z'),
               ('01900000-0000-7000-8000-000000000002', 1, 1, 'June hosts accepted', '', '2026-10-15T18:00:00Z', 60, 'posted', 2, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z'),
-              ('01900000-0000-7000-8000-000000000003', 1, 1, 'June hosts declined', '', '2026-10-16T18:00:00Z', 60, 'posted', 2, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z');
+              ('01900000-0000-7000-8000-000000000003', 1, 1, 'June hosts declined', '', '2026-10-16T18:00:00Z', 60, 'posted', 2, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z'),
+              ('01900000-0000-7000-8000-000000000004', 1, 1, 'Nell hosts unanswered', '', '2026-10-17T18:00:00Z', 60, 'posted', 1, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z');
             INSERT INTO option_library (guild_id, name, emoji, attending) VALUES
               (1, 'Accepted', '✅', true), (1, 'Declined', '❌', false) ON CONFLICT DO NOTHING;
             INSERT INTO signup_options (id, event_id, type_id, position) VALUES
               (1, 2, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Accepted'), 0),
-              (2, 3, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Declined'), 0);
+              (2, 3, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Declined'), 0),
+              (3, 1, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Accepted'), 0),
+              (4, 4, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Accepted'), 0);
             INSERT INTO signups (event_id, option_id, membership_id, state, created_at) VALUES
               (2, 1, 1, 'confirmed', '2026-10-13T00:00:00Z'),
-              (3, 2, 1, 'confirmed', '2026-10-13T00:00:00Z');
+              (3, 2, 1, 'confirmed', '2026-10-13T00:00:00Z'),
+              (1, 3, 1, 'confirmed', '2026-10-13T00:00:00Z');
             INSERT INTO google_accounts (user_id, refresh_token, email, connected_at)
               SELECT id, 'refresh-token', 'nell@example.com', '2026-10-15T00:00:00Z'
               FROM users WHERE discord_id = 'u1';
@@ -1327,7 +1331,11 @@ mod tests {
             titles.contains(&"June hosts accepted".to_string()),
             "{titles:?}"
         );
-        assert!(!titles.iter().any(|title| title.contains("declined")));
+        assert!(
+            !titles
+                .iter()
+                .any(|title| title.contains("declined") || title.contains("unanswered"))
+        );
         let nell = jobs.iter().find(|job| matches!(job, Job::Upsert { body, .. } if body.get("summary").and_then(|v| v.as_str()) == Some("Nell hosts"))).unwrap();
         let Job::Upsert {
             event_id,

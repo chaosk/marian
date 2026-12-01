@@ -439,13 +439,6 @@ pub async fn discord_view(
         });
     }
     let mention_roles = mention_discord_roles(conn, &event).await?;
-    let creator = match event.created_by {
-        Some(id) => store::membership(conn, id).await?,
-        None => None,
-    }
-    .map(|user| user.name)
-    .filter(|name| !name.trim().is_empty())
-    .unwrap_or_else(|| "Marian".into());
     let image_url = event.image_url.as_deref().and_then(|url| {
         let url = url.trim();
         if url.starts_with("https://") || url.starts_with("http://") {
@@ -462,7 +455,6 @@ pub async fn discord_view(
         body,
         color: u32::from_str_radix(event.color.trim_start_matches('#'), 16).unwrap_or(0x1e3a6e),
         fields,
-        footer: tr!(lang, "post-created-by", name = creator),
         image_url,
         buttons,
         mention_everyone: event.mention_everyone,
@@ -1787,7 +1779,6 @@ mod tests {
         let time_at = placed.body.find("**Time**").unwrap();
         assert!(location_at < time_at, "{}", placed.body);
         assert!(placed.body.contains("📍 The dock"), "{}", placed.body);
-        assert_eq!(view.footer, "Created by Nell");
         assert_eq!(view.fields.len(), 2);
         assert!(view.fields.iter().all(|field| field.inline));
         assert_eq!(view.fields[0].name, "✅ **Accepted** (2)");

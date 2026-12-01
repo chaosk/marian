@@ -64,8 +64,7 @@ pub(super) async fn post_event(
     let mut embed = serenity::CreateEmbed::new()
         .title(clip(&view.title, 250))
         .description(clip(&view.body, 4000))
-        .color(serenity::Colour::new(view.color))
-        .footer(serenity::CreateEmbedFooter::new(clip(&view.footer, 2000)));
+        .color(serenity::Colour::new(view.color));
     for field in &view.fields {
         embed = embed.field(
             clip(&field.name, 256),

@@ -5,7 +5,6 @@ post-waiting = { $count } waiting
 post-option-fallback = Option
 post-edit = Edit
 post-delete = Delete
-post-created-by = Created by { $name }
 post-event-fallback = Event
 post-delete-title = Delete event
 post-delete-posted = This removes the Discord post. The event is marked cancelled.

@@ -46,11 +46,9 @@ pub(crate) async fn events_for_person(
             EventStatus::Scheduled,
             EventStatus::Archived,
         ]))
-        .filter(
-            events::created_by
-                .eq(memberships::id.nullable())
-                .or(signup_options::id.is_not_null()),
-        )
+        // Creating an event, or a routine or series posting it, doesn't put it
+        // in someone's calendar: only their own answer does.
+        .filter(signup_options::id.is_not_null())
         .select(Event::as_select())
         .distinct()
         .order((events::starts_at.asc(), events::id.asc()))
@@ -203,7 +201,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_personal_feed_lists_accepted_and_created_events() {
+    async fn a_personal_feed_lists_only_accepted_events() {
         let mut conn = store::open_memory().await.unwrap();
         conn.batch_execute(
             "
@@ -217,15 +215,19 @@ mod tests {
             INSERT INTO events (public_id, guild_id, channel_id, title, starts_at, status, created_by, created_at, updated_at) VALUES
               ('01900000-0000-7000-8000-000000000001', 1, 1, 'Nell hosts', '2026-10-14T18:00:00Z', 'posted', 1, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z'),
               ('01900000-0000-7000-8000-000000000002', 1, 1, 'June hosts accepted', '2026-10-15T18:00:00Z', 'posted', 2, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z'),
-              ('01900000-0000-7000-8000-000000000003', 1, 1, 'June hosts declined', '2026-10-16T18:00:00Z', 'posted', 2, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z');
+              ('01900000-0000-7000-8000-000000000003', 1, 1, 'June hosts declined', '2026-10-16T18:00:00Z', 'posted', 2, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z'),
+              ('01900000-0000-7000-8000-000000000004', 1, 1, 'Nell hosts unanswered', '2026-10-17T18:00:00Z', 'posted', 1, '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z');
             INSERT INTO option_library (guild_id, name, emoji, attending) VALUES
               (1, 'Accepted', '✅', true), (1, 'Declined', '❌', false) ON CONFLICT DO NOTHING;
             INSERT INTO signup_options (id, event_id, type_id, position) VALUES
               (1, 2, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Accepted'), 0),
-              (2, 3, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Declined'), 0);
+              (2, 3, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Declined'), 0),
+              (3, 1, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Accepted'), 0),
+              (4, 4, (SELECT id FROM option_library WHERE guild_id = 1 AND name = 'Accepted'), 0);
             INSERT INTO signups (event_id, option_id, membership_id, state, created_at) VALUES
               (2, 1, 1, 'confirmed', '2026-10-13T00:00:00Z'),
-              (3, 2, 1, 'confirmed', '2026-10-13T00:00:00Z');
+              (3, 2, 1, 'confirmed', '2026-10-13T00:00:00Z'),
+              (1, 3, 1, 'confirmed', '2026-10-13T00:00:00Z');
             ",
         )
         .await.unwrap();
@@ -239,6 +241,7 @@ mod tests {
         assert!(feed.contains("Nell hosts"), "{feed}");
         assert!(feed.contains("June hosts accepted"), "{feed}");
         assert!(!feed.contains("June hosts declined"), "{feed}");
+        assert!(!feed.contains("Nell hosts unanswered"), "{feed}");
         let token = store::ensure_calendar_token(&mut conn, person)
             .await
             .unwrap();

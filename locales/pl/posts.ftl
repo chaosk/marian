@@ -9,7 +9,6 @@ post-waiting = { $count ->
 post-option-fallback = Opcja
 post-edit = Edytuj
 post-delete = Usuń
-post-created-by = Utworzone przez { $name }
 post-event-fallback = Wydarzenie
 post-delete-title = Usuń wydarzenie
 post-delete-posted = To usunie post na Discordzie. Wydarzenie zostanie oznaczone jako odwołane.

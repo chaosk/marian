@@ -2559,7 +2559,6 @@ mod tests {
             "the web link is a button: {}",
             view.body
         );
-        assert_eq!(view.footer, "Utworzone przez Nell");
 
         let mut sent = posted;
         link_created_event(&mut sent, "https://discord.com/channels/4242/99/555");
@@ -2713,7 +2712,6 @@ mod tests {
             view.body
                 .contains("[+](http://www.google.com/calendar/event"),
         );
-        assert_eq!(view.footer, "Created by Nell");
         assert!(
             view.fields
                 .iter()
