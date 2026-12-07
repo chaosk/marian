@@ -36,8 +36,9 @@ jobs:
       DATABASE_URL: postgres://marian:marian@127.0.0.1:5432/marian
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       # The server depends on the app with `ssr`, so this runs the app's tests too.
@@ -50,8 +51,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
@@ -90,8 +92,9 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
       # The @ref is the toolchain this action installs. It has to match
       # rust-toolchain.toml, or the musl target lands on a compiler cargo does not use.
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           targets: wasm32-unknown-unknown,x86_64-unknown-linux-musl
       - name: musl linker
         run: |
