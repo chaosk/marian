@@ -184,6 +184,10 @@ struct Tls {
 
 impl Tls {
     fn new(mode: SslMode, root_cert: Option<&str>) -> Result<Self, String> {
+        // rustls deprecated ring for lacking post-quantum key exchange; its
+        // replacement, aws-lc-rs, needs cmake and a C build for the static
+        // musl binary, so the database connection stays on ring for now.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
