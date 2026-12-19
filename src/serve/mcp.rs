@@ -334,6 +334,15 @@ async fn call(state: &AppState, token: &str, name: &str, raw: Value) -> Called {
             }
             Err(err) => Err(err),
         },
+        "restart_routine" => match args::<RoutineArgs>(raw) {
+            Ok(a) => {
+                change_routine(state, caller, &a.server, &a.routine, async |db, v| {
+                    api::restart_routine(db, v, &a.routine).await
+                })
+                .await
+            }
+            Err(err) => Err(err),
+        },
         _ => return Called::Unknown,
     };
     outcome.into()
@@ -933,6 +942,13 @@ fn tools() -> Value {
             "description": "Stops a routine: no more weekly polls. Events it already posted stay.",
             "inputSchema": { "type": "object", "properties": { "server": server, "routine": routine }, "required": ["server", "routine"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "restart_routine",
+            "title": "Restart a routine",
+            "description": "Starts a stopped routine's weekly polls again. This week's poll goes out now if its voting window is still open.",
+            "inputSchema": { "type": "object", "properties": { "server": server, "routine": routine }, "required": ["server", "routine"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true },
         },
     ])
 }

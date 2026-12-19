@@ -53,9 +53,9 @@ pub use routine::{
     RunHistory, RunView, Step, StepKind, approval_post, can_decide, cast_run, check_steps,
     count_active, create_routine, decide_run, event_from as routine_event_from, list_routines,
     maintain as maintain_routines, open_run_id, remember_approval_message,
-    remember_results_message, remember_routine_message, routine_in_guild, routine_page_data,
-    routine_post, run_by_public, save_routine, save_run_days, save_steps, save_usual_days,
-    stop_routine, waiting_run_id,
+    remember_results_message, remember_routine_message, restart_routine, routine_in_guild,
+    routine_page_data, routine_post, run_by_public, save_routine, save_run_days, save_steps,
+    save_usual_days, stop_routine, waiting_run_id,
 };
 pub use schedule::{Pass, claim_google, finish_google, mark_everything, next_google, run_tasks};
 pub use signup::{GuestsForm, editor_response, guests_form, signup, signup_guests};

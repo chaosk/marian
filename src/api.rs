@@ -2498,6 +2498,19 @@ pub async fn stop_routine(
     Ok(Outcome::ok())
 }
 
+pub async fn restart_routine(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+) -> Result<Outcome, OpError> {
+    let id = routine_here(conn, viewer, public_id).await?;
+    let jobs = logic::restart_routine(conn, id, viewer.membership_id, chrono::Utc::now()).await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

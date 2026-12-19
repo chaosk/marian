@@ -3417,7 +3417,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 16);
 
         let servers = call("list_servers", json!({})).await;
         assert_eq!(servers["structuredContent"]["servers"][0]["id"], "99");
@@ -3593,8 +3593,13 @@ mod tests {
         assert_eq!(decided["structuredContent"]["approval"], Value::Null);
         let answered = call("pending_approvals", json!({ "server": "99" })).await;
         assert_eq!(answered["structuredContent"]["waiting"], json!([]));
-        let stopped = call("stop_routine", at_routine).await;
+        let stopped = call("stop_routine", at_routine.clone()).await;
         assert_eq!(stopped["structuredContent"]["active"], false, "{stopped}");
+        let restarted = call("restart_routine", at_routine).await;
+        assert_eq!(
+            restarted["structuredContent"]["active"], true,
+            "{restarted}"
+        );
 
         // The member sees the app among their connected apps and signs it out.
         let apps = |cookie: &'static str| {

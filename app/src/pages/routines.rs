@@ -578,7 +578,7 @@ pub fn RoutinePage() -> impl IntoView {
             .into_any();
             let stopped = (!routine.active).then(|| {
                 view! {
-                    <p class="notice info">"This routine is stopped. No more polls go out."</p>
+                    <p class="notice info">"This routine is stopped. No more polls go out until you restart it."</p>
                 }
             });
             title(routine.title.clone());
@@ -589,6 +589,10 @@ pub fn RoutinePage() -> impl IntoView {
                         {routine.active.then(|| view! {
                             <ActionButton method="POST" url=crate::api::path::routine_stop(&server_id, &routine.id) label="Stop"
                                 class="danger" confirm="Stop this routine? No more polls go out." popover=true/>
+                        })}
+                        {(!routine.active).then(|| view! {
+                            <ActionButton method="POST" url=crate::api::path::routine_restart(&server_id, &routine.id) label="Restart"
+                                done="Routine restarted."/>
                         })}
                     </div>
                 </div>

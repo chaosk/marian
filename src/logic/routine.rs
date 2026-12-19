@@ -580,6 +580,26 @@ pub async fn stop_routine(
     .await
 }
 
+/// Starts a stopped routine again. This week's poll goes out now if its window
+/// is still open, or the next one opens on schedule.
+pub async fn restart_routine(
+    conn: &mut Connection,
+    routine_id: i64,
+    actor_id: i64,
+    now: DateTime<Utc>,
+) -> Result<Vec<DiscordJob>, OpError> {
+    let routine = must_routine(conn, routine_id).await?;
+    require_owner(conn, &routine, actor_id).await?;
+    if routine.active {
+        return Ok(Vec::new());
+    }
+    diesel::update(schema::routines::table.filter(schema::routines::id.eq(routine.id)))
+        .set(schema::routines::active.eq(true))
+        .execute(conn)
+        .await?;
+    progress_one(conn, routine.id, now).await
+}
+
 pub async fn maintain(
     conn: &mut Connection,
     guild_id: i64,
@@ -2001,6 +2021,63 @@ mod tests {
                 .copied(),
             Some(1)
         );
+    }
+
+    #[tokio::test]
+    async fn a_stopped_routine_restarts_with_this_weeks_poll() {
+        let mut conn = world().await;
+        let (id, _, _) = create_routine(
+            &mut conn,
+            1,
+            1,
+            1,
+            "Game night",
+            "",
+            120,
+            19 * 60,
+            6,
+            10 * 60,
+            1,
+            18 * 60,
+            &[3, 4],
+            None,
+            at(2026, 10, 12, 12, 0),
+        )
+        .await
+        .unwrap();
+        stop_routine(&mut conn, id, 1).await.unwrap();
+        // A week later no poll went out.
+        maintain(&mut conn, 1, at(2026, 10, 19, 12, 0))
+            .await
+            .unwrap();
+        let opened = |runs: &[Run]| {
+            runs.iter()
+                .filter(|run| run.status == RunStatus::Open)
+                .map(|run| run.opens_at)
+                .collect::<Vec<_>>()
+        };
+        assert!(opened(&runs_for(&mut conn, id).await.unwrap()).is_empty());
+
+        let refused = restart_routine(&mut conn, id, 2, at(2026, 10, 19, 12, 0)).await;
+        assert!(refused.is_err(), "only its owner or a manager restarts it");
+        let jobs = restart_routine(&mut conn, id, 1, at(2026, 10, 19, 12, 0))
+            .await
+            .unwrap();
+        assert!(
+            jobs.iter()
+                .any(|job| matches!(job, DiscordJob::Routine { .. })),
+            "{jobs:?}"
+        );
+        assert_eq!(
+            opened(&runs_for(&mut conn, id).await.unwrap()),
+            vec![at(2026, 10, 18, 10, 0)]
+        );
+        assert!(must_routine(&mut conn, id).await.unwrap().active);
+        // Restarting a running routine changes nothing.
+        let again = restart_routine(&mut conn, id, 1, at(2026, 10, 19, 12, 0))
+            .await
+            .unwrap();
+        assert!(again.is_empty());
     }
 
     #[tokio::test]

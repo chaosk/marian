@@ -119,6 +119,10 @@ pub(super) fn router() -> Router<AppState> {
         .route("/servers/{server}/routines/{id}/vote", post(vote))
         .route("/servers/{server}/routines/{id}/stop", post(stop_routine))
         .route(
+            "/servers/{server}/routines/{id}/restart",
+            post(restart_routine),
+        )
+        .route(
             "/servers/{server}/routines/{id}/decide",
             post(decide_routine),
         )
@@ -1128,6 +1132,17 @@ async fn stop_routine(
 ) -> Reply<dto::Done> {
     change(&state, &headers, &server, async |db, v| {
         api::stop_routine(db, v, &id).await
+    })
+    .await
+}
+
+async fn restart_routine(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::restart_routine(db, v, &id).await
     })
     .await
 }

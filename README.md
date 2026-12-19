@@ -133,6 +133,7 @@ The client acts as you, with what you may do on the website, in your servers wit
 | `vote_routine` | Votes for a day in a routine's open poll |
 | `set_routine_days` | The days this week's poll offers, or the usual days |
 | `stop_routine` | Stops a routine's weekly polls |
+| `restart_routine` | Starts a stopped routine's weekly polls again |
 
 Routines are created and edited on the website.
 

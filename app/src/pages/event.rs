@@ -267,13 +267,18 @@ pub fn NewEvent() -> impl IntoView {
             use chrono::TimeZone;
             let clock = clock_of(&server);
             let now = format::now();
-            // Tomorrow evening in the server's zone, a likely time to start from.
-            let tomorrow = clock.day(now) + chrono::Duration::days(1);
-            let starts_at = tomorrow
+            // This evening in the server's zone, a likely time to start from, or
+            // the next full hour once the evening has begun.
+            let evening = clock
+                .day(now)
                 .and_hms_opt(19, 0, 0)
                 .and_then(|at| clock.tz.from_local_datetime(&at).earliest())
-                .map(|at| at.with_timezone(&chrono::Utc))
-                .unwrap_or(now + chrono::Duration::days(1));
+                .map(|at| at.with_timezone(&chrono::Utc));
+            let next_hour = {
+                let hour = now + chrono::Duration::hours(1);
+                hour - chrono::Duration::seconds(hour.timestamp().rem_euclid(3600))
+            };
+            let starts_at = evening.filter(|at| *at > now).unwrap_or(next_hour);
             let first = super::starting_channel(&channels, &membership);
             // Who it mentions starts from its channel's default.
             let notify = first
