@@ -571,6 +571,10 @@ pub mod path {
         format!("{}/stop", self::routine(server, routine))
     }
 
+    pub fn routine_restart(server: &str, routine: &str) -> String {
+        format!("{}/restart", self::routine(server, routine))
+    }
+
     /// Answers the approval a routine's closed poll waits on.
     pub fn routine_decide(server: &str, routine: &str) -> String {
         format!("{}/decide", self::routine(server, routine))
