@@ -133,6 +133,7 @@ pub async fn poll_in_guild(
     polls::table
         .filter(polls::public_id.eq(public))
         .filter(polls::guild_id.eq(guild_id))
+        .filter(polls::routine_run_id.is_null())
         .select(polls::id)
         .first(conn)
         .await
@@ -149,6 +150,7 @@ pub async fn poll_button(
     Ok(poll_options::table
         .inner_join(polls::table)
         .filter(polls::public_id.eq(poll))
+        .filter(polls::routine_run_id.is_null())
         .filter(poll_options::public_id.eq(option))
         .select((polls::id, poll_options::id))
         .first(conn)
@@ -581,16 +583,8 @@ pub async fn cast_poll(
         if user.guild_id != poll.guild_id {
             return Err(OpError::from(crate::msg!("err-person-elsewhere")));
         }
-        let existing = poll_votes::table
-            .find((option_id, membership_id))
-            .count()
-            .get_result::<i64>(tx)
-            .await?
-            > 0;
-        if existing {
-            diesel::delete(poll_votes::table.find((option_id, membership_id)))
-                .execute(tx)
-                .await?;
+        if has_vote(tx, option_id, membership_id).await? {
+            take_vote(tx, option_id, membership_id).await?;
             return Ok(vec![DiscordJob::poll(poll.id)]);
         }
         // Taking a vote back is always allowed; casting one asks for the
@@ -611,18 +605,54 @@ pub async fn cast_poll(
             .execute(tx)
             .await?;
         }
-        diesel::insert_into(poll_votes::table)
-            .values((
-                poll_votes::option_id.eq(option_id),
-                poll_votes::membership_id.eq(membership_id),
-                poll_votes::poll_id.eq(poll.id),
-                poll_votes::created_at.eq(now),
-            ))
-            .execute(tx)
-            .await?;
+        add_vote(tx, poll.id, option_id, membership_id, now).await?;
         Ok(vec![DiscordJob::poll(poll.id)])
     })
     .await
+}
+
+pub(super) async fn has_vote(
+    conn: &mut Connection,
+    option_id: i64,
+    membership_id: i64,
+) -> Result<bool, OpError> {
+    Ok(poll_votes::table
+        .find((option_id, membership_id))
+        .count()
+        .get_result::<i64>(conn)
+        .await?
+        > 0)
+}
+
+pub(super) async fn take_vote(
+    conn: &mut Connection,
+    option_id: i64,
+    membership_id: i64,
+) -> Result<(), OpError> {
+    diesel::delete(poll_votes::table.find((option_id, membership_id)))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn add_vote(
+    conn: &mut Connection,
+    poll_id: i64,
+    option_id: i64,
+    membership_id: i64,
+    now: DateTime<Utc>,
+) -> Result<(), OpError> {
+    diesel::insert_into(poll_votes::table)
+        .values((
+            poll_votes::option_id.eq(option_id),
+            poll_votes::membership_id.eq(membership_id),
+            poll_votes::poll_id.eq(poll_id),
+            poll_votes::created_at.eq(now),
+        ))
+        .on_conflict_do_nothing()
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Closes a poll now, before its time.
@@ -738,6 +768,7 @@ pub async fn close_due(
 ) -> Result<Vec<DiscordJob>, OpError> {
     let Some(poll) = polls::table
         .find(poll_id)
+        .filter(polls::routine_run_id.is_null())
         .select(Poll::as_select())
         .first(conn)
         .await
@@ -767,6 +798,7 @@ pub async fn closing_time(
     Ok(polls::table
         .find(poll_id)
         .filter(polls::closed.eq(false))
+        .filter(polls::routine_run_id.is_null())
         .select((polls::guild_id, polls::closes_at))
         .first(conn)
         .await
@@ -905,6 +937,7 @@ pub async fn poll_post(conn: &mut Connection, poll_id: i64) -> Result<Option<Pol
 pub async fn guild_polls(conn: &mut Connection, guild_id: i64) -> Result<Vec<Poll>, OpError> {
     let mut open: Vec<Poll> = polls::table
         .filter(polls::guild_id.eq(guild_id))
+        .filter(polls::routine_run_id.is_null())
         .filter(polls::closed.eq(false))
         .order((polls::closes_at.asc(), polls::id.asc()))
         .select(Poll::as_select())
@@ -912,6 +945,7 @@ pub async fn guild_polls(conn: &mut Connection, guild_id: i64) -> Result<Vec<Pol
         .await?;
     let closed: Vec<Poll> = polls::table
         .filter(polls::guild_id.eq(guild_id))
+        .filter(polls::routine_run_id.is_null())
         .filter(polls::closed.eq(true))
         .order((polls::closes_at.desc(), polls::id.desc()))
         .limit(50)
@@ -926,10 +960,171 @@ pub async fn guild_polls(conn: &mut Connection, guild_id: i64) -> Result<Vec<Pol
 pub async fn count_open_polls(conn: &mut Connection, guild_id: i64) -> Result<i64, OpError> {
     Ok(polls::table
         .filter(polls::guild_id.eq(guild_id))
+        .filter(polls::routine_run_id.is_null())
         .filter(polls::closed.eq(false))
         .count()
         .get_result(conn)
         .await?)
+}
+
+/// The poll a routine's week runs: its options are the days, in order.
+/// It opens and locks as the run does, which a trigger keeps it in step with.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a run's poll takes what its routine and run say"
+)]
+pub(super) async fn create_run_poll(
+    conn: &mut Connection,
+    run_id: i64,
+    guild_id: i64,
+    channel_id: i64,
+    title: &str,
+    locks_at: DateTime<Utc>,
+    days: &[u8],
+    created_by: Option<i64>,
+    now: DateTime<Utc>,
+) -> Result<i64, OpError> {
+    let id: i64 = diesel::insert_into(polls::table)
+        .values((
+            polls::public_id.eq(crate::ids::event_id()),
+            polls::guild_id.eq(guild_id),
+            polls::channel_id.eq(channel_id),
+            polls::title.eq(title),
+            polls::closes_at.eq(locks_at),
+            polls::created_by.eq(created_by),
+            polls::created_at.eq(now),
+            polls::routine_run_id.eq(run_id),
+        ))
+        .returning(polls::id)
+        .get_result(conn)
+        .await?;
+    put_days(conn, id, days).await?;
+    Ok(id)
+}
+
+/// The poll a routine's run has.
+pub(super) async fn run_poll_id(conn: &mut Connection, run_id: i64) -> Result<i64, OpError> {
+    polls::table
+        .filter(polls::routine_run_id.eq(run_id))
+        .select(polls::id)
+        .first(conn)
+        .await
+        .optional()?
+        .ok_or(OpError::NotFound)
+}
+
+/// The days each run's poll offers, in order.
+pub(super) async fn run_days(
+    conn: &mut Connection,
+    run_ids: &[i64],
+) -> Result<HashMap<i64, Vec<u8>>, OpError> {
+    let rows: Vec<(Option<i64>, Option<i16>)> = poll_options::table
+        .inner_join(polls::table)
+        .filter(polls::routine_run_id.eq_any(run_ids))
+        .filter(poll_options::weekday.is_not_null())
+        .order((poll_options::position.asc(), poll_options::id.asc()))
+        .select((polls::routine_run_id, poll_options::weekday))
+        .load(conn)
+        .await?;
+    let mut days: HashMap<i64, Vec<u8>> = HashMap::new();
+    for (run, day) in rows {
+        if let (Some(run), Some(day)) = (run, day) {
+            days.entry(run).or_default().push(day as u8);
+        }
+    }
+    Ok(days)
+}
+
+/// Sets the days a run's poll offers: a day taken off goes with its votes.
+pub(super) async fn set_run_days(
+    conn: &mut Connection,
+    run_id: i64,
+    days: &[u8],
+) -> Result<(), OpError> {
+    let poll_id = run_poll_id(conn, run_id).await?;
+    let keep: Vec<i16> = days.iter().map(|day| i16::from(*day)).collect();
+    diesel::delete(
+        poll_options::table
+            .filter(poll_options::poll_id.eq(poll_id))
+            .filter(
+                poll_options::weekday
+                    .is_null()
+                    .or(poll_options::weekday.ne_all(&keep)),
+            ),
+    )
+    .execute(conn)
+    .await?;
+    put_days(conn, poll_id, days).await
+}
+
+/// Adds the days a poll lacks and puts all of them in `days`' order.
+async fn put_days(conn: &mut Connection, poll_id: i64, days: &[u8]) -> Result<(), OpError> {
+    for (position, day) in days.iter().enumerate() {
+        let day = i16::from(*day);
+        let updated = diesel::update(
+            poll_options::table
+                .filter(poll_options::poll_id.eq(poll_id))
+                .filter(poll_options::weekday.eq(day)),
+        )
+        .set(poll_options::position.eq(position as i64))
+        .execute(conn)
+        .await?;
+        if updated == 0 {
+            diesel::insert_into(poll_options::table)
+                .values((
+                    poll_options::public_id.eq(crate::ids::event_id()),
+                    poll_options::poll_id.eq(poll_id),
+                    poll_options::label.eq(crate::clock::weekday_name(day as u8)),
+                    poll_options::position.eq(position as i64),
+                    poll_options::weekday.eq(day),
+                ))
+                .execute(conn)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// A run's poll and the option for `day`, if the poll offers it.
+pub(super) async fn run_option(
+    conn: &mut Connection,
+    run_id: i64,
+    day: u8,
+) -> Result<Option<(i64, i64)>, OpError> {
+    Ok(poll_options::table
+        .inner_join(polls::table)
+        .filter(polls::routine_run_id.eq(run_id))
+        .filter(poll_options::weekday.eq(i16::from(day)))
+        .select((polls::id, poll_options::id))
+        .first(conn)
+        .await
+        .optional()?)
+}
+
+/// Who voted for each day of a run's poll, earliest vote first.
+pub(super) async fn run_voters(
+    conn: &mut Connection,
+    run_id: i64,
+) -> Result<HashMap<u8, Vec<String>>, OpError> {
+    let rows: Vec<(Option<i16>, String)> = poll_votes::table
+        .inner_join(poll_options::table)
+        .inner_join(schema::memberships::table)
+        .inner_join(polls::table.on(polls::id.eq(poll_votes::poll_id)))
+        .filter(polls::routine_run_id.eq(run_id))
+        .order((
+            poll_votes::created_at.asc(),
+            poll_votes::membership_id.asc(),
+        ))
+        .select((poll_options::weekday, schema::memberships::name))
+        .load(conn)
+        .await?;
+    let mut names: HashMap<u8, Vec<String>> = HashMap::new();
+    for (day, name) in rows {
+        if let Some(day) = day {
+            names.entry(day as u8).or_default().push(name);
+        }
+    }
+    Ok(names)
 }
 
 #[cfg(test)]

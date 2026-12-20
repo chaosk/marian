@@ -401,7 +401,6 @@ pub struct RoutineRun {
     pub opens_at: DateTime<Utc>,
     pub locks_at: DateTime<Utc>,
     pub status: RunStatus,
-    pub days_json: Vec<i16>,
     pub winner_weekday: Option<i64>,
     pub event_id: Option<i64>,
     pub discord_message_id: Option<String>,
@@ -3497,6 +3496,7 @@ mod tests {
                 "20261123130000".to_string(),
                 "20261125120000".to_string(),
                 "20261220120000".to_string(),
+                "20261221120000".to_string(),
             ]
         );
     }
@@ -3812,5 +3812,137 @@ mod tests {
             .unwrap();
         assert_eq!(mention, vec![91, 93]);
         assert_eq!(restrict, vec![93]);
+    }
+
+    #[tokio::test]
+    async fn a_routine_runs_votes_move_into_its_poll_and_back() {
+        let conn = two_servers().await;
+        // Back to before routine polls were polls of their own.
+        let (mut conn, ()) = with_harness(conn, |conn| {
+            while conn.revert_last_migration(MIGRATIONS).unwrap().to_string() != "20261221120000" {}
+        })
+        .await
+        .unwrap();
+        conn.batch_execute(
+            "
+            INSERT INTO channels (id, guild_id, name, kind, position) VALUES (81, 1, 'raids', 'text', 1);
+            INSERT INTO event_templates (id, guild_id, channel_id, title, duration_minutes, created_at)
+              VALUES (95, 1, 81, 'Raid', 60, now());
+            INSERT INTO routines (id, public_id, guild_id, template_id, prompt, start_minutes, poll_weekday,
+              poll_minutes, lock_weekday, lock_minutes, days_json, created_by, created_at)
+              VALUES (7, marian_uuid_v7(), 1, 95, '', 1140, 6, 600, 1, 1080, '{2,3}', 1, now());
+            INSERT INTO routine_runs (id, routine_id, opens_at, locks_at, status, days_json, created_at) VALUES
+              (70, 7, '2026-12-13T10:00:00Z', '2026-12-15T18:00:00Z', 'locked', '{2,3}', now()),
+              (71, 7, '2026-12-20T10:00:00Z', '2026-12-22T18:00:00Z', 'open', '{4,2}', now());
+            INSERT INTO routine_votes (run_id, choice, membership_id, created_at) VALUES
+              (70, '3', 1, '2026-12-14T10:00:00Z'),
+              (71, '4', 1, '2026-12-20T11:00:00Z'), (71, '2', 1, '2026-12-20T12:00:00Z'),
+              (71, '4', 2, '2026-12-20T13:00:00Z'), (71, '6', 2, '2026-12-20T14:00:00Z');
+            ",
+        )
+        .await
+        .unwrap();
+        let mut conn = migrate(conn).await.unwrap();
+
+        type PollRow = (Option<i64>, String, i64, bool, DateTime<Utc>);
+        let polls: Vec<PollRow> = schema::polls::table
+            .order(schema::polls::routine_run_id.asc())
+            .select((
+                schema::polls::routine_run_id,
+                schema::polls::title,
+                schema::polls::channel_id,
+                schema::polls::closed,
+                schema::polls::closes_at,
+            ))
+            .load(&mut conn)
+            .await
+            .unwrap();
+        let locks = |text: &str| text.parse::<DateTime<Utc>>().unwrap();
+        assert_eq!(
+            polls,
+            vec![
+                (
+                    Some(70),
+                    "Raid".into(),
+                    81,
+                    true,
+                    locks("2026-12-15T18:00:00Z")
+                ),
+                (
+                    Some(71),
+                    "Raid".into(),
+                    81,
+                    false,
+                    locks("2026-12-22T18:00:00Z")
+                ),
+            ]
+        );
+        // Each run's days in its order, and each vote on its day; the vote for
+        // a day off the poll is gone.
+        let votes: Vec<(Option<i64>, Option<i16>, i64, i64)> = schema::poll_options::table
+            .inner_join(schema::polls::table)
+            .left_join(schema::poll_votes::table)
+            .order((
+                schema::polls::routine_run_id.asc(),
+                schema::poll_options::position.asc(),
+                schema::poll_votes::membership_id.asc(),
+            ))
+            .select((
+                schema::polls::routine_run_id,
+                schema::poll_options::weekday,
+                schema::poll_options::position,
+                schema::poll_votes::membership_id
+                    .nullable()
+                    .assume_not_null(),
+            ))
+            .filter(schema::poll_votes::membership_id.is_not_null())
+            .load(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(
+            votes,
+            vec![
+                (Some(70), Some(3), 1, 1),
+                (Some(71), Some(4), 0, 1),
+                (Some(71), Some(4), 0, 2),
+                (Some(71), Some(2), 1, 1),
+            ]
+        );
+
+        // A run's poll locks with its run.
+        conn.batch_execute("UPDATE routine_runs SET status = 'approval' WHERE id = 71;")
+            .await
+            .unwrap();
+        let closed: bool = schema::polls::table
+            .filter(schema::polls::routine_run_id.eq(71))
+            .select(schema::polls::closed)
+            .first(&mut conn)
+            .await
+            .unwrap();
+        assert!(closed);
+
+        // And back down, the votes are the run's again.
+        let (mut conn, ()) = with_harness(conn, |conn| {
+            conn.revert_last_migration(MIGRATIONS).unwrap();
+        })
+        .await
+        .unwrap();
+        #[derive(QueryableByName, Debug, PartialEq)]
+        struct Back {
+            #[diesel(sql_type = diesel::sql_types::BigInt)]
+            run_id: i64,
+            #[diesel(sql_type = diesel::sql_types::Text)]
+            choice: String,
+        }
+        let back: Vec<Back> =
+            sql_query("SELECT run_id, choice FROM routine_votes ORDER BY run_id, created_at")
+                .load(&mut conn)
+                .await
+                .unwrap();
+        let back: Vec<(i64, &str)> = back
+            .iter()
+            .map(|row| (row.run_id, row.choice.as_str()))
+            .collect();
+        assert_eq!(back, vec![(70, "3"), (71, "4"), (71, "2"), (71, "4")]);
     }
 }

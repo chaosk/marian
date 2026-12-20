@@ -136,22 +136,12 @@ struct NewRoutine<'a> {
 }
 
 #[derive(Insertable)]
-#[diesel(table_name = schema::routine_votes)]
-struct NewVote<'a> {
-    run_id: i64,
-    choice: &'a str,
-    membership_id: i64,
-    created_at: DateTime<Utc>,
-}
-
-#[derive(Insertable)]
 #[diesel(table_name = schema::routine_runs)]
-struct NewRun<'a> {
+struct NewRun {
     routine_id: i64,
     opens_at: DateTime<Utc>,
     locks_at: DateTime<Utc>,
     status: RunStatus,
-    days_json: &'a [i16],
     created_at: DateTime<Utc>,
 }
 
@@ -451,26 +441,7 @@ pub async fn save_run_days(
         let Some(run) = editable_run(tx, routine.id).await? else {
             return Err(OpError::from(crate::msg!("err-no-poll-yet")));
         };
-        diesel::update(schema::routine_runs::table.filter(schema::routine_runs::id.eq(run.id)))
-            .set(schema::routine_runs::days_json.eq(days_json(&days)))
-            .execute(tx)
-            .await?;
-        let allowed: Vec<String> = days.iter().map(|day| day.to_string()).collect();
-        if allowed.is_empty() {
-            diesel::delete(
-                schema::routine_votes::table.filter(schema::routine_votes::run_id.eq(run.id)),
-            )
-            .execute(tx)
-            .await?;
-        } else {
-            diesel::delete(
-                schema::routine_votes::table
-                    .filter(schema::routine_votes::run_id.eq(run.id))
-                    .filter(schema::routine_votes::choice.ne_all(allowed)),
-            )
-            .execute(tx)
-            .await?;
-        }
+        super::poll::set_run_days(tx, run.id, &days).await?;
         let jobs = if run.status == RunStatus::Open {
             vec![DiscordJob::routine(run.id)]
         } else {
@@ -500,18 +471,13 @@ pub async fn cast_run(
         if user.guild_id != routine.guild_id {
             return Err(OpError::from(crate::msg!("err-person-elsewhere")));
         }
-        let choice = day.to_string();
-        let existing: Option<i64> = schema::routine_votes::table
-            .filter(schema::routine_votes::run_id.eq(run.id))
-            .filter(schema::routine_votes::membership_id.eq(membership_id))
-            .filter(schema::routine_votes::choice.eq(&choice))
-            .select(schema::routine_votes::id)
-            .first(tx)
-            .await
-            .optional()?;
+        let (poll_id, option_id) = super::poll::run_option(tx, run.id, day)
+            .await?
+            .ok_or_else(|| OpError::from(crate::msg!("err-poll-day-missing")))?;
+        let existing = super::poll::has_vote(tx, option_id, membership_id).await?;
         // Taking a vote back is always allowed; casting one asks for the roles
         // the routine's events ask of signups.
-        if existing.is_none() && !user.server_manager {
+        if !existing && !user.server_manager {
             let restricts = template::load(tx, routine.template_id)
                 .await?
                 .restrict_role_ids;
@@ -526,25 +492,10 @@ pub async fn cast_run(
                 }
             }
         }
-        if existing.is_some() {
-            diesel::delete(
-                schema::routine_votes::table
-                    .filter(schema::routine_votes::run_id.eq(run.id))
-                    .filter(schema::routine_votes::membership_id.eq(membership_id))
-                    .filter(schema::routine_votes::choice.eq(&choice)),
-            )
-            .execute(tx)
-            .await?;
+        if existing {
+            super::poll::take_vote(tx, option_id, membership_id).await?;
         } else {
-            diesel::insert_into(schema::routine_votes::table)
-                .values(&NewVote {
-                    run_id: run.id,
-                    choice: &choice,
-                    membership_id,
-                    created_at: Utc::now(),
-                })
-                .execute(tx)
-                .await?;
+            super::poll::add_vote(tx, poll_id, option_id, membership_id, Utc::now()).await?;
         }
         Ok(RoutineEffect {
             jobs: vec![DiscordJob::routine(run.id)],
@@ -1297,7 +1248,6 @@ async fn advance(
             matches!(run.status, RunStatus::Open | RunStatus::Approval) || run.opens_at == opens
         });
         if !already && locks > now {
-            let days_json = days_json(&routine.days);
             let status = if opens <= now {
                 RunStatus::Open
             } else {
@@ -1309,12 +1259,23 @@ async fn advance(
                     opens_at: opens,
                     locks_at: locks,
                     status,
-                    days_json: &days_json,
                     created_at: now,
                 })
                 .returning(schema::routine_runs::id)
                 .get_result(conn)
                 .await?;
+            super::poll::create_run_poll(
+                conn,
+                id,
+                routine.guild_id,
+                routine.channel_id,
+                &routine.title,
+                locks,
+                &routine.days,
+                routine.created_by,
+                now,
+            )
+            .await?;
             if status == RunStatus::Open {
                 log(
                     conn,
@@ -1713,37 +1674,15 @@ async fn vote_names(
     conn: &mut Connection,
     run_id: i64,
 ) -> Result<HashMap<u8, Vec<String>>, OpError> {
-    let rows: Vec<(String, String)> = schema::routine_votes::table
-        .inner_join(schema::memberships::table)
-        .filter(schema::routine_votes::run_id.eq(run_id))
-        .order(schema::routine_votes::created_at.asc())
-        .then_order_by(schema::routine_votes::membership_id.asc())
-        .select((schema::routine_votes::choice, schema::memberships::name))
-        .load(conn)
-        .await?;
-    let mut names: HashMap<u8, Vec<String>> = HashMap::new();
-    for (choice, name) in rows {
-        if let Ok(day) = choice.parse::<u8>() {
-            names.entry(day).or_default().push(name);
-        }
-    }
-    Ok(names)
+    super::poll::run_voters(conn, run_id).await
 }
 
 async fn vote_counts(conn: &mut Connection, run_id: i64) -> Result<HashMap<u8, i64>, OpError> {
-    let rows: Vec<(String, i64)> = schema::routine_votes::table
-        .filter(schema::routine_votes::run_id.eq(run_id))
-        .group_by(schema::routine_votes::choice)
-        .select((schema::routine_votes::choice, diesel::dsl::count_star()))
-        .load(conn)
-        .await?;
-    let mut counts = HashMap::new();
-    for (choice, count) in rows {
-        if let Ok(day) = choice.parse::<u8>() {
-            counts.insert(day, count);
-        }
-    }
-    Ok(counts)
+    Ok(super::poll::run_voters(conn, run_id)
+        .await?
+        .into_iter()
+        .map(|(day, names)| (day, names.len() as i64))
+        .collect())
 }
 
 /// A poll's row key, from the public id its Discord buttons carry.
@@ -1815,7 +1754,7 @@ async fn runs_for(conn: &mut Connection, routine_id: i64) -> Result<Vec<Run>, Op
         .order(schema::routine_runs::opens_at.asc())
         .load(conn)
         .await?;
-    Ok(rows.into_iter().map(run_from_stored).collect())
+    with_days(conn, rows).await
 }
 
 async fn runs_for_guild(conn: &mut Connection, guild_id: i64) -> Result<Vec<Run>, OpError> {
@@ -1829,7 +1768,7 @@ async fn runs_for_guild(conn: &mut Connection, guild_id: i64) -> Result<Vec<Run>
         .select(store::RoutineRun::as_select())
         .load(conn)
         .await?;
-    Ok(rows.into_iter().map(run_from_stored).collect())
+    with_days(conn, rows).await
 }
 
 async fn routines_for_guild(conn: &mut Connection, guild_id: i64) -> Result<Vec<Routine>, OpError> {
@@ -1855,17 +1794,36 @@ async fn must_run(conn: &mut Connection, id: i64) -> Result<Run, OpError> {
 
 async fn load_run(conn: &mut Connection, id: i64) -> Result<Option<Run>, OpError> {
     let row = store::RoutineRun::by_id(id).first(conn).await.optional()?;
-    Ok(row.map(run_from_stored))
+    Ok(with_days(conn, row.into_iter().collect())
+        .await?
+        .into_iter()
+        .next())
 }
 
-fn run_from_stored(row: store::RoutineRun) -> Run {
+/// Runs as stored, each with the days its poll offers.
+async fn with_days(
+    conn: &mut Connection,
+    rows: Vec<store::RoutineRun>,
+) -> Result<Vec<Run>, OpError> {
+    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let mut days = super::poll::run_days(conn, &ids).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let days = days.remove(&row.id).unwrap_or_default();
+            run_from_stored(row, days)
+        })
+        .collect())
+}
+
+fn run_from_stored(row: store::RoutineRun, days: Vec<u8>) -> Run {
     Run {
         id: row.id,
         routine_id: row.routine_id,
         opens_at: row.opens_at,
         locks_at: row.locks_at,
         status: row.status,
-        days: weekday_numbers(row.days_json),
+        days,
         winner_weekday: row.winner_weekday.map(|day| day as u8),
         event_id: row.event_id,
         discord_message_id: row.discord_message_id,
@@ -2020,6 +1978,63 @@ mod tests {
                 .get(&3)
                 .copied(),
             Some(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_routines_poll_keeps_its_days_and_votes_out_of_the_polls_list() {
+        let mut conn = world().await;
+        let (id, _, _) = create_routine(
+            &mut conn,
+            1,
+            1,
+            1,
+            "Game night",
+            "",
+            120,
+            19 * 60,
+            6,
+            10 * 60,
+            1,
+            18 * 60,
+            &[3, 4],
+            None,
+            at(2026, 10, 12, 12, 0),
+        )
+        .await
+        .unwrap();
+        let open = editable_run(&mut conn, id).await.unwrap().unwrap();
+        assert_eq!(open.days, vec![3, 4]);
+        cast_run(&mut conn, open.id, 2, 3).await.unwrap();
+        cast_run(&mut conn, open.id, 2, 4).await.unwrap();
+        save_run_days(&mut conn, id, 1, &[4, 5]).await.unwrap();
+        let counts = vote_counts(&mut conn, open.id).await.unwrap();
+        assert_eq!(counts.get(&3), None, "a day taken off loses its votes");
+        assert_eq!(counts.get(&4), Some(&1));
+        assert_eq!(must_run(&mut conn, open.id).await.unwrap().days, vec![4, 5]);
+
+        // It's the routine's poll, not one of the server's own.
+        assert!(
+            super::super::poll::guild_polls(&mut conn, 1)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            super::super::poll::count_open_polls(&mut conn, 1)
+                .await
+                .unwrap(),
+            0
+        );
+        let poll_id = super::super::poll::run_poll_id(&mut conn, open.id)
+            .await
+            .unwrap();
+        assert!(
+            super::super::poll::closing_time(&mut conn, poll_id)
+                .await
+                .unwrap()
+                .is_none(),
+            "the routine closes it, not a poll task"
         );
     }
 

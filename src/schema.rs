@@ -263,6 +263,7 @@ diesel::table! {
         discord_message_id -> Nullable<Text>,
         created_by -> Nullable<BigInt>,
         created_at -> Timestamptz,
+        routine_run_id -> Nullable<BigInt>,
     }
 }
 
@@ -273,6 +274,7 @@ diesel::table! {
         poll_id -> BigInt,
         label -> Text,
         position -> BigInt,
+        weekday -> Nullable<SmallInt>,
     }
 }
 
@@ -495,7 +497,6 @@ diesel::table! {
         opens_at -> Timestamptz,
         locks_at -> Timestamptz,
         status -> Text,
-        days_json -> Array<SmallInt>,
         winner_weekday -> Nullable<BigInt>,
         event_id -> Nullable<BigInt>,
         discord_message_id -> Nullable<Text>,
@@ -534,16 +535,6 @@ diesel::table! {
         kind -> Text,
         channel_id -> Nullable<BigInt>,
         role_ids -> Array<BigInt>,
-    }
-}
-
-diesel::table! {
-    routine_votes (id) {
-        id -> BigInt,
-        run_id -> BigInt,
-        choice -> Text,
-        membership_id -> BigInt,
-        created_at -> Timestamptz,
     }
 }
 
@@ -606,6 +597,7 @@ diesel::joinable!(reminders -> events (event_id));
 diesel::joinable!(cancel_notices -> events (event_id));
 diesel::joinable!(polls -> guilds (guild_id));
 diesel::joinable!(polls -> channels (channel_id));
+diesel::joinable!(polls -> routine_runs (routine_run_id));
 diesel::joinable!(poll_options -> polls (poll_id));
 diesel::joinable!(poll_votes -> poll_options (option_id));
 diesel::joinable!(poll_votes -> memberships (membership_id));
@@ -629,8 +621,6 @@ diesel::joinable!(routines -> event_templates (template_id));
 diesel::joinable!(routines -> memberships (created_by));
 diesel::joinable!(routine_runs -> routines (routine_id));
 diesel::joinable!(routine_runs -> events (event_id));
-diesel::joinable!(routine_votes -> routine_runs (run_id));
-diesel::joinable!(routine_votes -> memberships (membership_id));
 diesel::joinable!(routine_steps -> routines (routine_id));
 
 diesel::joinable!(permission_roles -> guilds (guild_id));
@@ -666,7 +656,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     roles,
     routine_runs,
     routine_steps,
-    routine_votes,
     routines,
     series,
     settings,
