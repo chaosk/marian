@@ -15,7 +15,7 @@ use crate::leader::Term;
 use crate::store;
 
 use super::Error;
-use super::publish::{push_attendance, push_remind, push_routine, push_sync};
+use super::publish::{push_attendance, push_poll, push_remind, push_routine, push_sync, unpost};
 use super::slash::register_commands;
 
 /// Saves the job queue to the `discord_jobs` table, on every replica: the web
@@ -220,6 +220,10 @@ pub(super) async fn job_loop(
                 DiscordJob::Routine { run_id, .. } => {
                     push_routine(&db, &http, &public_url, *run_id).await
                 }
+                DiscordJob::Poll { poll_id, .. } => push_poll(&db, &http, *poll_id).await,
+                DiscordJob::Unpost {
+                    channel, message, ..
+                } => unpost(&http, channel, message).await,
                 DiscordJob::Commands { guild_id, .. } => push_commands(&db, &http, *guild_id).await,
             }
         }
@@ -310,7 +314,9 @@ static JOB_METRICS: LazyLock<JobMetrics> =
     LazyLock::new(|| JobMetrics::new(&opentelemetry::global::meter("marian")));
 
 /// Every `kind` a job can have, as `job_kind` names them.
-const JOB_KINDS: [&str; 5] = ["sync", "remind", "attend", "routine", "commands"];
+const JOB_KINDS: [&str; 7] = [
+    "sync", "remind", "attend", "routine", "poll", "unpost", "commands",
+];
 const JOB_OUTCOMES: [&str; 4] = ["done", "failed", "dropped", "gone"];
 
 impl JobMetrics {
@@ -366,6 +372,8 @@ fn job_kind(job: &DiscordJob) -> (&'static str, i64) {
         DiscordJob::Remind { event_id, .. } => ("remind", *event_id),
         DiscordJob::Attend { event_id, .. } => ("attend", *event_id),
         DiscordJob::Routine { run_id, .. } => ("routine", *run_id),
+        DiscordJob::Poll { poll_id, .. } => ("poll", *poll_id),
+        DiscordJob::Unpost { .. } => ("unpost", 0),
         DiscordJob::Commands { guild_id, .. } => ("commands", *guild_id),
     }
 }
@@ -413,6 +421,8 @@ mod tests {
             DiscordJob::remind(1, String::new(), String::new()),
             DiscordJob::attend(1),
             DiscordJob::routine(1),
+            DiscordJob::poll(1),
+            DiscordJob::unpost(String::new(), String::new()),
             DiscordJob::commands(1),
         ] {
             assert!(

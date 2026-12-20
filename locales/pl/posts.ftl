@@ -39,6 +39,21 @@ role-attendee = { $title } – uczestnicy
 poll-waiting = Głosowanie zakończone. **{ $day }** ma najwięcej głosów i czeka na potwierdzenie.
 poll-skipped = W tym tygodniu nie ma wydarzenia.
 poll-expired = Nikt nie potwierdził terminu **{ $day }** na czas, więc w tym tygodniu nie ma wydarzenia.
+# Ankieta utworzona osobno, nie przez rutynę.
+# $when to odliczanie, np. „za 3 godziny”, albo dzień i godzina.
+poll-closes = Koniec głosowania: { $when }.
+poll-pick-many = Wybierz wszystkie, które ci pasują.
+poll-pick-one = Wybierz jedną.
+poll-closed-won = Głosowanie zakończone. **{ $option }** wygrywa z { $count } { $count ->
+    [one] głosem
+   *[other] głosami
+}.
+# $options to lista pogrubionych opcji, np. „**Chipsy** i **Ciasto**”.
+poll-closed-tie = Głosowanie zakończone. { $options } remisują z { $count } { $count ->
+    [one] głosem
+   *[other] głosami
+} każda.
+poll-closed-none = Głosowanie zakończone. Nikt nie zagłosował.
 # Prośba, którą krok zatwierdzenia wysyła na swój kanał.
 approval-title = Potwierdź: { $title }
 approval-ask = Ankieta wybrała **{ $day }** ({ $count } { $count ->

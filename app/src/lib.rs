@@ -188,6 +188,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("routines") view=|| view! { <ManagersOnly heading="Routines"><pages::routines::Routines/></ManagersOnly> }/>
                     <Route path=path!("routines/new") view=|| view! { <ManagersOnly heading="New routine"><pages::routines::NewRoutine/></ManagersOnly> }/>
                     <Route path=path!("routines/:id") view=pages::routines::RoutinePage/>
+                    <Route path=path!("polls") view=pages::polls::Polls/>
+                    <Route path=path!("polls/new") view=|| view! { <CreatorsOnly><pages::polls::NewPoll/></CreatorsOnly> }/>
+                    <Route path=path!("polls/:id") view=pages::polls::PollPage/>
                     <Route path=path!("presets") view=|| view! { <ManagersOnly heading="Presets"><pages::presets::Presets/></ManagersOnly> }/>
                     <Route path=path!("channels") view=|| view! { <ManagersOnly heading="Channels"><pages::channels::Channels/></ManagersOnly> }/>
                     <Route path=path!("settings") view=|| view! { <ManagersOnly heading="Settings"><pages::settings::Settings/></ManagersOnly> }/>

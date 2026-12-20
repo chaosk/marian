@@ -14,7 +14,9 @@ use crate::store::{self, Connection};
 use crate::tr;
 
 use super::follow::{redraw, server_avatar, sync_roles};
-use super::publish::{purge_event_channel, push_attendance, push_routine, push_sync, tell_pages};
+use super::publish::{
+    purge_event_channel, push_attendance, push_poll, push_routine, push_sync, tell_pages,
+};
 use super::{Data, Error, clip};
 use crate::values::EventStatus;
 
@@ -71,6 +73,9 @@ pub(super) async fn handle_button(
             ButtonAction::Decide { run, day } => logic::run_by_public(&mut conn, run)
                 .await?
                 .map(|run_id| Found::Decide(run_id, day)),
+            ButtonAction::Poll { poll, option } => logic::poll_button(&mut conn, poll, option)
+                .await?
+                .map(|(poll_id, option_id)| Found::Poll(poll_id, option_id)),
         }
     };
     let Some(found) = found else {
@@ -86,6 +91,9 @@ pub(super) async fn handle_button(
         }
         Found::Routine(run_id, day) => routine_from_button(ctx, component, data, run_id, day).await,
         Found::Decide(run_id, day) => decide_from_button(ctx, component, data, run_id, day).await,
+        Found::Poll(poll_id, option_id) => {
+            poll_from_button(ctx, component, data, poll_id, option_id).await
+        }
     }
 }
 
@@ -98,6 +106,54 @@ enum Found {
     Routine(i64, u8),
     /// An approval's answer: a day, or none to skip the week.
     Decide(i64, Option<u8>),
+    /// A vote on a poll: the poll and the option.
+    Poll(i64, i64),
+}
+
+async fn poll_from_button(
+    ctx: &serenity::Context,
+    component: &serenity::ComponentInteraction,
+    data: &Data,
+    poll_id: i64,
+    option_id: i64,
+) -> Result<(), Error> {
+    let Some(click) = click_context(ctx, component) else {
+        followup(ctx, component, &tr!(Lang::En, "reply-button-outside")).await?;
+        return Ok(());
+    };
+    let (saved, lang, guild_id) = {
+        let mut conn = data
+            .db
+            .get()
+            .await
+            .map_err(|_| "Could not reach the database.")?;
+        let (membership_id, lang) = bind_clicker(&mut conn, &data.jobs, &click).await?;
+        let guild_id = crate::store::membership(&mut conn, membership_id)
+            .await?
+            .map(|member| member.guild_id);
+        (
+            logic::cast_poll(
+                &mut conn,
+                poll_id,
+                option_id,
+                membership_id,
+                chrono::Utc::now(),
+            )
+            .await,
+            lang,
+            guild_id,
+        )
+    };
+    if let Err(err) = saved {
+        return followup(ctx, component, &err.localized(lang)).await;
+    }
+    if let Some(guild_id) = guild_id {
+        crate::live::server(guild_id);
+    }
+    if let Err(err) = push_poll(&data.db, &data.http, poll_id).await {
+        tracing::warn!("could not refresh the poll: {err}");
+    }
+    Ok(())
 }
 
 async fn decide_from_button(
@@ -743,6 +799,10 @@ enum ButtonAction {
         run: uuid::Uuid,
         day: Option<u8>,
     },
+    Poll {
+        poll: uuid::Uuid,
+        option: uuid::Uuid,
+    },
 }
 
 /// A button on an event's post. Its id names the event, and the option, by
@@ -790,6 +850,14 @@ fn parse_button(custom_id: &str) -> Option<ButtonAction> {
         let run = uuid::Uuid::parse_str(parts.next()?).ok()?;
         let day = parts.next()?.parse().ok()?;
         return Some(ButtonAction::Routine { run, day });
+    }
+    if head == "p" {
+        let poll = uuid::Uuid::parse_str(parts.next()?).ok()?;
+        let option = uuid::Uuid::parse_str(parts.next()?).ok()?;
+        return parts
+            .next()
+            .is_none()
+            .then_some(ButtonAction::Poll { poll, option });
     }
     if head == "a" {
         let run = uuid::Uuid::parse_str(parts.next()?).ok()?;
@@ -873,6 +941,18 @@ mod tests {
         );
         assert!(
             format!("marian:{event}:{option}").len() <= 100,
+            "Discord's limit on a button id"
+        );
+        assert_eq!(
+            parse_button(&format!("marian:p:{event}:{option}")),
+            Some(ButtonAction::Poll {
+                poll: event,
+                option
+            })
+        );
+        assert_eq!(parse_button(&format!("marian:p:{event}:{option}:x")), None);
+        assert!(
+            format!("marian:p:{event}:{option}").len() <= 100,
             "Discord's limit on a button id"
         );
     }

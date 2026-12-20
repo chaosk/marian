@@ -35,6 +35,21 @@ role-attendee = { $title } attendee
 poll-waiting = Voting has closed. **{ $day }** got the most votes and is waiting for confirmation.
 poll-skipped = There's no event this week.
 poll-expired = No one confirmed **{ $day }** in time, so there's no event this week.
+# A poll made on its own, not by a routine.
+# $when is a countdown, such as "in 3 hours", or a day and a time.
+poll-closes = Closes { $when }.
+poll-pick-many = Pick as many as suit you.
+poll-pick-one = Pick one.
+poll-closed-won = Voting has closed. **{ $option }** won with { $count } { $count ->
+    [one] vote
+   *[other] votes
+}.
+# $options is a list of options in bold, such as "**Chips** and **Cake**".
+poll-closed-tie = Voting has closed. { $options } tied with { $count } { $count ->
+    [one] vote
+   *[other] votes
+} each.
+poll-closed-none = Voting has closed. No one voted.
 # The request an approval step posts in its channel.
 approval-title = Confirm { $title }
 approval-ask = The poll picked **{ $day }** with { $count } { $count ->

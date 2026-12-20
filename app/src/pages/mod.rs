@@ -3,6 +3,7 @@ pub mod event;
 pub mod home;
 pub mod lists;
 pub mod misc;
+pub mod polls;
 pub mod presets;
 pub mod routines;
 pub mod series;

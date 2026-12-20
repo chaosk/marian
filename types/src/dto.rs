@@ -65,6 +65,9 @@ pub struct Counts {
     pub scheduled: i64,
     pub series: i64,
     pub routines: i64,
+    /// Open polls.
+    #[serde(default)]
+    pub polls: i64,
 }
 
 /// A server and the display choices every page words times with.
@@ -854,4 +857,101 @@ pub struct Vote {
 pub struct Created {
     pub id: String,
     pub notice: String,
+}
+
+/// A poll in a server's list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PollSummary {
+    pub id: String,
+    pub title: String,
+    pub channel: String,
+    pub closes_at: DateTime<Utc>,
+    pub closed: bool,
+    /// How many people voted.
+    pub voters: i64,
+    pub choices: Vec<PollChoice>,
+}
+
+/// A poll with its options, their votes, and what the viewer may do.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PollView {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub channel: String,
+    pub channel_id: String,
+    pub closes_at: DateTime<Utc>,
+    pub closed: bool,
+    /// Whether someone may vote for more than one option.
+    pub multiple: bool,
+    pub mention_everyone: bool,
+    pub mention_role_ids: Vec<String>,
+    /// Who may vote; none means anyone.
+    pub restrict_role_ids: Vec<String>,
+    pub options: Vec<PollOptionView>,
+    /// How many people voted.
+    pub voters: i64,
+    /// Who made it.
+    pub created_by: String,
+    /// Whether it's up in Discord.
+    pub posted: bool,
+    /// Whether the viewer may change, close, reopen or delete it.
+    pub can_manage: bool,
+    /// Whether the viewer may vote, it being open.
+    pub can_vote: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PollOptionView {
+    pub id: String,
+    pub label: String,
+    pub votes: i64,
+    /// Who voted, earliest first.
+    pub voters: Vec<String>,
+    /// Whether the viewer voted for it.
+    pub mine: bool,
+}
+
+/// A new poll, or the whole of one being changed. `closes_local` is in the
+/// server's zone; a closed poll keeps its closing time until it's reopened.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PollDraft {
+    pub channel_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub closes_local: NaiveDateTime,
+    #[serde(default = "yes")]
+    pub multiple: bool,
+    /// In order. An option with an id keeps its votes; one left out goes.
+    pub options: Vec<PollOptionDraft>,
+    #[serde(default)]
+    pub mention_everyone: bool,
+    #[serde(default)]
+    pub mention_role_ids: Vec<String>,
+    #[serde(default)]
+    pub restrict_role_ids: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PollOptionDraft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub label: String,
+}
+
+/// A vote for one of a poll's options, or taking it back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PollVote {
+    pub option: String,
+}
+
+/// When a reopened poll closes, in the server's zone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PollReopen {
+    pub closes_local: NaiveDateTime,
 }

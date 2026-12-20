@@ -247,6 +247,45 @@ diesel::table! {
 }
 
 diesel::table! {
+    polls (id) {
+        id -> BigInt,
+        public_id -> Uuid,
+        guild_id -> BigInt,
+        channel_id -> BigInt,
+        title -> Text,
+        description -> Text,
+        closes_at -> Timestamptz,
+        closed -> Bool,
+        multiple -> Bool,
+        mention_everyone -> Bool,
+        mention_role_ids -> Array<BigInt>,
+        restrict_role_ids -> Array<BigInt>,
+        discord_message_id -> Nullable<Text>,
+        created_by -> Nullable<BigInt>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    poll_options (id) {
+        id -> BigInt,
+        public_id -> Uuid,
+        poll_id -> BigInt,
+        label -> Text,
+        position -> BigInt,
+    }
+}
+
+diesel::table! {
+    poll_votes (option_id, membership_id) {
+        option_id -> BigInt,
+        membership_id -> BigInt,
+        poll_id -> BigInt,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     cancel_notices (event_id) {
         event_id -> BigInt,
         discord_channel_id -> Nullable<Text>,
@@ -565,6 +604,11 @@ diesel::joinable!(signups -> signup_options (option_id));
 diesel::joinable!(signups -> memberships (membership_id));
 diesel::joinable!(reminders -> events (event_id));
 diesel::joinable!(cancel_notices -> events (event_id));
+diesel::joinable!(polls -> guilds (guild_id));
+diesel::joinable!(polls -> channels (channel_id));
+diesel::joinable!(poll_options -> polls (poll_id));
+diesel::joinable!(poll_votes -> poll_options (option_id));
+diesel::joinable!(poll_votes -> memberships (membership_id));
 diesel::joinable!(threads -> events (event_id));
 diesel::joinable!(applied_access -> events (event_id));
 diesel::joinable!(thread_members -> events (event_id));
@@ -600,6 +644,9 @@ diesel::allow_tables_to_appear_in_same_query!(
     applied_access,
     calendar_feeds,
     cancel_notices,
+    polls,
+    poll_options,
+    poll_votes,
     channel_overwrites,
     channels,
     event_prompts,

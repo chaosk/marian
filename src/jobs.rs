@@ -35,6 +35,18 @@ pub enum DiscordJob {
         run_id: i64,
         tries: u8,
     },
+    /// Bring a poll's Discord message up to date: its votes, or its results
+    /// once closed.
+    Poll {
+        poll_id: i64,
+        tries: u8,
+    },
+    /// Take down a message whose record is gone, such as a deleted poll's.
+    Unpost {
+        channel: String,
+        message: String,
+        tries: u8,
+    },
     /// Register a server's slash commands again, in its language.
     Commands {
         guild_id: i64,
@@ -64,6 +76,18 @@ impl DiscordJob {
         Self::Routine { run_id, tries: 0 }
     }
 
+    pub fn poll(poll_id: i64) -> Self {
+        Self::Poll { poll_id, tries: 0 }
+    }
+
+    pub fn unpost(channel: String, message: String) -> Self {
+        Self::Unpost {
+            channel,
+            message,
+            tries: 0,
+        }
+    }
+
     pub fn commands(guild_id: i64) -> Self {
         Self::Commands { guild_id, tries: 0 }
     }
@@ -73,7 +97,10 @@ impl DiscordJob {
             Self::Sync { event_id, .. }
             | Self::Remind { event_id, .. }
             | Self::Attend { event_id, .. } => *event_id,
-            Self::Routine { .. } | Self::Commands { .. } => 0,
+            Self::Routine { .. }
+            | Self::Poll { .. }
+            | Self::Unpost { .. }
+            | Self::Commands { .. } => 0,
         }
     }
 
@@ -84,6 +111,8 @@ impl DiscordJob {
             | Self::Remind { tries, .. }
             | Self::Attend { tries, .. }
             | Self::Routine { tries, .. }
+            | Self::Poll { tries, .. }
+            | Self::Unpost { tries, .. }
             | Self::Commands { tries, .. } => *tries,
         }
     }
@@ -111,6 +140,19 @@ impl DiscordJob {
             }),
             Self::Routine { run_id, tries } if tries < 8 => Some(Self::Routine {
                 run_id,
+                tries: tries + 1,
+            }),
+            Self::Poll { poll_id, tries } if tries < 8 => Some(Self::Poll {
+                poll_id,
+                tries: tries + 1,
+            }),
+            Self::Unpost {
+                channel,
+                message,
+                tries,
+            } if tries < 8 => Some(Self::Unpost {
+                channel,
+                message,
                 tries: tries + 1,
             }),
             Self::Commands { guild_id, tries } if tries < 8 => Some(Self::Commands {

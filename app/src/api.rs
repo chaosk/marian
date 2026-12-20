@@ -579,6 +579,26 @@ pub mod path {
     pub fn routine_decide(server: &str, routine: &str) -> String {
         format!("{}/decide", self::routine(server, routine))
     }
+
+    pub fn polls(server: &str) -> String {
+        format!("{}/polls", on(server))
+    }
+
+    pub fn poll(server: &str, poll: &str) -> String {
+        format!("{}/{poll}", polls(server))
+    }
+
+    pub fn poll_vote(server: &str, poll: &str) -> String {
+        format!("{}/vote", self::poll(server, poll))
+    }
+
+    pub fn poll_close(server: &str, poll: &str) -> String {
+        format!("{}/close", self::poll(server, poll))
+    }
+
+    pub fn poll_reopen(server: &str, poll: &str) -> String {
+        format!("{}/reopen", self::poll(server, poll))
+    }
 }
 
 /// Marian's own call on the server; the REST resource at `$url` in the browser.
@@ -747,6 +767,16 @@ pub async fn routines(server: &str) -> Result<Vec<dto::RoutineSummary>, Failure>
 pub async fn routine(server: &str, id: &str) -> Result<dto::RoutineView, Failure> {
     resource!(server, path::routine(server, id), async |db, v| {
         marian::api::routine(db, v, id).await
+    })
+}
+
+pub async fn polls(server: &str) -> Result<Vec<dto::PollSummary>, Failure> {
+    resource!(server, path::polls(server), marian::api::polls)
+}
+
+pub async fn poll(server: &str, id: &str) -> Result<dto::PollView, Failure> {
+    resource!(server, path::poll(server, id), async |db, v| {
+        marian::api::poll(db, v, id).await
     })
 }
 
