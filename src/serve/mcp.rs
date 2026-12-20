@@ -27,7 +27,9 @@ YYYY-MM-DDTHH:MM; times Marian sends back are UTC. New events are drafts unless 
 ask to post them: check the details with the person before posting, since a post \
 goes out to the whole Discord channel. Routines run a weekly poll in Discord that \
 picks a day; some then wait for someone to confirm the day (pending_approvals lists \
-those waiting on the person) before the event is posted.";
+those waiting on the person) before the event is posted. Polls ask a question in a \
+channel with options people vote on by button until the poll closes; a new poll posts at \
+once, so check it with the person first.";
 
 /// `GET` and `DELETE` on `/mcp`: Marian opens no stream of its own and keeps
 /// no session.
@@ -341,6 +343,61 @@ async fn call(state: &AppState, token: &str, name: &str, raw: Value) -> Called {
                 })
                 .await
             }
+            Err(err) => Err(err),
+        },
+        "list_polls" => match args::<ServerArgs>(raw) {
+            Ok(a) => rest::read(state, caller, &a.server, api::polls)
+                .await
+                .map_err(String::from)
+                .and_then(|polls| to_value(polls.0))
+                .map(|polls| json!({ "polls": polls })),
+            Err(err) => Err(err),
+        },
+        "get_poll" => match args::<PollArgs>(raw) {
+            Ok(a) => get_poll(state, caller, &a.server, &a.poll).await,
+            Err(err) => Err(err),
+        },
+        "create_poll" => match args::<PollWrite>(raw) {
+            Ok(a) => create_poll(state, caller, a).await,
+            Err(err) => Err(err),
+        },
+        "update_poll" => match args::<PollWrite>(raw) {
+            Ok(a) => update_poll(state, caller, a).await,
+            Err(err) => Err(err),
+        },
+        "vote_poll" => match args::<PollVoteArgs>(raw) {
+            Ok(a) => vote_poll(state, caller, a).await,
+            Err(err) => Err(err),
+        },
+        "close_poll" => match args::<PollArgs>(raw) {
+            Ok(a) => {
+                change_poll(state, caller, &a.server, &a.poll, async |db, v| {
+                    api::close_poll(db, v, &a.poll).await
+                })
+                .await
+            }
+            Err(err) => Err(err),
+        },
+        "reopen_poll" => match args::<PollReopenArgs>(raw) {
+            Ok(a) => match local_time(&a.closes) {
+                Ok(closes_local) => {
+                    let reopen = dto::PollReopen { closes_local };
+                    change_poll(state, caller, &a.server, &a.poll, async |db, v| {
+                        api::reopen_poll(db, v, &a.poll, &reopen).await
+                    })
+                    .await
+                }
+                Err(err) => Err(err),
+            },
+            Err(err) => Err(err),
+        },
+        "delete_poll" => match args::<PollArgs>(raw) {
+            Ok(a) => rest::change(state, caller, &a.server, async |db, v| {
+                api::delete_poll(db, v, &a.poll).await
+            })
+            .await
+            .map(|_| json!({ "deleted": a.poll }))
+            .map_err(String::from),
             Err(err) => Err(err),
         },
         _ => return Called::Unknown,
@@ -752,6 +809,215 @@ async fn change_routine(
     }
 }
 
+#[derive(Deserialize)]
+struct PollArgs {
+    server: String,
+    poll: String,
+}
+
+#[derive(Deserialize)]
+struct PollReopenArgs {
+    server: String,
+    poll: String,
+    closes: String,
+}
+
+#[derive(Deserialize)]
+struct PollVoteArgs {
+    server: String,
+    poll: String,
+    option: String,
+}
+
+/// A new poll, or changes to one: unset fields stay as they are.
+#[derive(Deserialize)]
+struct PollWrite {
+    server: String,
+    #[serde(default)]
+    poll: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    options: Option<Vec<String>>,
+    #[serde(default)]
+    closes: Option<String>,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    multiple: Option<bool>,
+}
+
+async fn get_poll(
+    state: &AppState,
+    caller: Caller<'_>,
+    server: &str,
+    poll: &str,
+) -> Result<Value, String> {
+    let view = rest::read(state, caller, server, async |db, v| {
+        api::poll(db, v, poll).await
+    })
+    .await?;
+    to_value(view.0)
+}
+
+/// Makes a change to a poll, then reads it back as it stands.
+async fn change_poll(
+    state: &AppState,
+    caller: Caller<'_>,
+    server: &str,
+    poll: &str,
+    body: impl AsyncFnOnce(
+        &mut crate::store::Connection,
+        &super::Session,
+    ) -> Result<api::Outcome, crate::error::OpError>,
+) -> Result<Value, String> {
+    let _done = rest::change(state, caller, server, body).await?;
+    get_poll(state, caller, server, poll).await
+}
+
+/// The poll's id from the address a change sends back.
+fn poll_from(done: &dto::Done) -> Option<String> {
+    done.location
+        .as_deref()
+        .and_then(|at| at.rsplit('/').next())
+        .map(str::to_string)
+}
+
+async fn create_poll(state: &AppState, caller: Caller<'_>, a: PollWrite) -> Result<Value, String> {
+    let title = a.title.clone().ok_or("Give the poll a title.")?;
+    let options = a.options.clone().ok_or("Give the poll its options.")?;
+    let closes_local = local_time(
+        a.closes
+            .as_deref()
+            .ok_or("Say when the poll closes, in closes.")?,
+    )?;
+    let done = rest::change(state, caller, &a.server, async |db, v| {
+        let channels = api::channels(db, v).await?;
+        let channel = match a.channel.as_deref() {
+            Some(wanted) => channels
+                .iter()
+                .find(|channel| channel.id == wanted || same_name(&channel.name, wanted)),
+            None => {
+                let server_default = crate::store::settings(db, v.guild_id)
+                    .await?
+                    .default_channel_id;
+                let start = api::new_event_channel(db, v, server_default).await?;
+                start
+                    .and_then(|id| channels.iter().find(|channel| channel.id == id))
+                    .or_else(|| channels.first())
+            }
+        }
+        .ok_or_else(|| {
+            crate::error::OpError::message("There's no such channel here. get_server lists them.")
+        })?;
+        let draft = dto::PollDraft {
+            channel_id: channel.id.clone(),
+            title: title.clone(),
+            description: a.description.clone().unwrap_or_default(),
+            closes_local,
+            multiple: a.multiple.unwrap_or(true),
+            options: options
+                .iter()
+                .map(|label| dto::PollOptionDraft {
+                    id: None,
+                    label: label.clone(),
+                })
+                .collect(),
+            mention_everyone: false,
+            mention_role_ids: Vec::new(),
+            restrict_role_ids: Vec::new(),
+        };
+        api::create_poll(db, v, &draft).await
+    })
+    .await?;
+    let poll = poll_from(&done.0).ok_or("Something went wrong.")?;
+    get_poll(state, caller, &a.server, &poll).await
+}
+
+/// Changes a poll. Options are matched to the ones it has by their text, so
+/// an option kept keeps its votes.
+async fn update_poll(state: &AppState, caller: Caller<'_>, a: PollWrite) -> Result<Value, String> {
+    let poll = a.poll.clone().ok_or("Say which poll, in poll.")?;
+    let closes_local = a.closes.as_deref().map(local_time).transpose()?;
+    let _done = rest::change(state, caller, &a.server, async |db, v| {
+        let view = api::poll(db, v, &poll).await?;
+        let channel_id = match a.channel.as_deref() {
+            Some(wanted) => api::channels(db, v)
+                .await?
+                .into_iter()
+                .find(|channel| channel.id == wanted || same_name(&channel.name, wanted))
+                .map(|channel| channel.id)
+                .ok_or_else(|| {
+                    crate::error::OpError::message(
+                        "There's no such channel here. get_server lists them.",
+                    )
+                })?,
+            None => view.channel_id.clone(),
+        };
+        let tz: chrono_tz::Tz = api::server(db, v)
+            .await?
+            .timezone
+            .parse()
+            .unwrap_or(chrono_tz::UTC);
+        let options = match &a.options {
+            Some(labels) => labels
+                .iter()
+                .map(|label| dto::PollOptionDraft {
+                    id: view
+                        .options
+                        .iter()
+                        .find(|option| option.label.eq_ignore_ascii_case(label.trim()))
+                        .map(|option| option.id.clone()),
+                    label: label.clone(),
+                })
+                .collect(),
+            None => view
+                .options
+                .iter()
+                .map(|option| dto::PollOptionDraft {
+                    id: Some(option.id.clone()),
+                    label: option.label.clone(),
+                })
+                .collect(),
+        };
+        let draft = dto::PollDraft {
+            channel_id,
+            title: a.title.clone().unwrap_or(view.title.clone()),
+            description: a.description.clone().unwrap_or(view.description.clone()),
+            closes_local: closes_local
+                .unwrap_or_else(|| view.closes_at.with_timezone(&tz).naive_local()),
+            multiple: a.multiple.unwrap_or(view.multiple),
+            options,
+            mention_everyone: view.mention_everyone,
+            mention_role_ids: view.mention_role_ids.clone(),
+            restrict_role_ids: view.restrict_role_ids.clone(),
+        };
+        api::update_poll(db, v, &poll, &draft).await
+    })
+    .await?;
+    get_poll(state, caller, &a.server, &poll).await
+}
+
+/// A vote for an option, named by its id or its text; voting for one already
+/// voted for takes it back.
+async fn vote_poll(state: &AppState, caller: Caller<'_>, a: PollVoteArgs) -> Result<Value, String> {
+    change_poll(state, caller, &a.server, &a.poll, async |db, v| {
+        let view = api::poll(db, v, &a.poll).await?;
+        let option = view
+            .options
+            .iter()
+            .find(|option| {
+                option.id == a.option || option.label.eq_ignore_ascii_case(a.option.trim())
+            })
+            .map(|option| option.id.clone())
+            .ok_or_else(|| crate::error::OpError::message("That option isn't on this poll."))?;
+        api::vote_poll(db, v, &a.poll, &dto::PollVote { option }).await
+    })
+    .await
+}
+
 fn tools() -> Value {
     let server = json!({ "type": "string", "description": "The server's id, from list_servers." });
     let event = json!({ "type": "string", "description": "The event's id, from list_events." });
@@ -763,6 +1029,8 @@ fn tools() -> Value {
     };
     let read_only = json!({ "readOnlyHint": true, "openWorldHint": false });
     let routine = json!({ "type": "string", "description": "The routine's id, from list_routines or pending_approvals." });
+    let poll = json!({ "type": "string", "description": "The poll's id, from list_polls." });
+    let options = json!({ "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 10, "description": "The options, in order, up to 80 characters each." });
     let weekday = |what: &str| {
         json!({
             "type": "integer",
@@ -941,6 +1209,87 @@ fn tools() -> Value {
             "title": "Stop a routine",
             "description": "Stops a routine: no more weekly polls. Events it already posted stay.",
             "inputSchema": { "type": "object", "properties": { "server": server, "routine": routine }, "required": ["server", "routine"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "list_polls",
+            "title": "List polls",
+            "description": "A server's polls in channels you can see: the open ones, then the latest closed ones, with their votes.",
+            "inputSchema": { "type": "object", "properties": { "server": server }, "required": ["server"] },
+            "annotations": read_only,
+        },
+        {
+            "name": "get_poll",
+            "title": "Get a poll",
+            "description": "A poll's options with who voted for each, when it closes, and whether you can vote or change it.",
+            "inputSchema": { "type": "object", "properties": { "server": server, "poll": poll }, "required": ["server", "poll"] },
+            "annotations": read_only,
+        },
+        {
+            "name": "create_poll",
+            "title": "Create a poll",
+            "description": "Posts a poll to a Discord channel at once. Check the question and options with the person first.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "server": server,
+                    "title": { "type": "string", "description": "The question." },
+                    "options": options.clone(),
+                    "closes": local("When voting closes"),
+                    "description": { "type": "string" },
+                    "channel": { "type": "string", "description": "A channel's id or name, from get_server. Leave it out for the usual one." },
+                    "multiple": { "type": "boolean", "description": "Whether people may vote for more than one option. Yes unless said." },
+                },
+                "required": ["server", "title", "options", "closes"],
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true },
+        },
+        {
+            "name": "update_poll",
+            "title": "Change a poll",
+            "description": "Changes a poll's question, description, options, closing time, channel (before it's posted), or whether people may pick more than one. Options are matched by their text: one kept keeps its votes, one left out loses them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "server": server,
+                    "poll": poll,
+                    "title": { "type": "string" },
+                    "description": { "type": "string" },
+                    "options": options,
+                    "closes": local("When voting closes"),
+                    "channel": { "type": "string" },
+                    "multiple": { "type": "boolean" },
+                },
+                "required": ["server", "poll"],
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "vote_poll",
+            "title": "Vote on a poll",
+            "description": "Votes for an option of an open poll, by its id or its text. Voting for one already voted for takes the vote back.",
+            "inputSchema": { "type": "object", "properties": { "server": server, "poll": poll, "option": { "type": "string" } }, "required": ["server", "poll", "option"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true },
+        },
+        {
+            "name": "close_poll",
+            "title": "Close a poll",
+            "description": "Closes a poll now. Its Discord message shows the results.",
+            "inputSchema": { "type": "object", "properties": { "server": server, "poll": poll }, "required": ["server", "poll"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "reopen_poll",
+            "title": "Reopen a poll",
+            "description": "Opens a closed poll again, with its votes, until a new closing time.",
+            "inputSchema": { "type": "object", "properties": { "server": server, "poll": poll, "closes": local("When voting closes") }, "required": ["server", "poll", "closes"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "delete_poll",
+            "title": "Delete a poll",
+            "description": "Deletes a poll, its votes, and its Discord message.",
+            "inputSchema": { "type": "object", "properties": { "server": server, "poll": poll }, "required": ["server", "poll"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {

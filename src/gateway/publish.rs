@@ -339,7 +339,7 @@ pub(super) async fn push_routine(
     public_url: &str,
     run_id: i64,
 ) -> Result<(), Error> {
-    push_poll(db, http, run_id).await?;
+    push_run_poll(db, http, run_id).await?;
     push_approval(db, http, public_url, run_id).await
 }
 
@@ -397,7 +397,7 @@ async fn push_approval(
     Ok(())
 }
 
-async fn push_poll(
+async fn push_run_poll(
     db: &store::Db,
     http: &Arc<Mutex<Option<Arc<serenity::Http>>>>,
     run_id: i64,
@@ -500,6 +500,86 @@ async fn push_poll(
         logic::remember_routine_message(&mut conn, run_id, &message.id.get().to_string()).await?;
     }
     Ok(())
+}
+
+/// Brings a poll's message up to date: its votes and buttons while it's open,
+/// its results once it's closed. A message that's gone is posted again.
+pub(super) async fn push_poll(
+    db: &store::Db,
+    http: &Arc<Mutex<Option<Arc<serenity::Http>>>>,
+    poll_id: i64,
+) -> Result<(), Error> {
+    let post = {
+        let mut conn = db
+            .get()
+            .await
+            .map_err(|_| "Could not reach the database.")?;
+        logic::poll_post(&mut conn, poll_id).await?
+    };
+    let Some(post) = post else {
+        return Ok(());
+    };
+    let http = http
+        .lock()
+        .map_err(|_| "http lock")?
+        .clone()
+        .ok_or("Discord is not connected")?;
+    let channel_id = serenity::ChannelId::new(post.channel_discord_id.parse()?);
+    let mut embed = serenity::CreateEmbed::new()
+        .title(clip(&post.title, 250))
+        .description(clip(&post.body, 4000))
+        .color(serenity::Colour::new(0x1e_3a_6e));
+    for field in &post.fields {
+        embed = embed.field(
+            clip(&field.name, 256),
+            clip(&field.value, 1024),
+            field.inline,
+        );
+    }
+    // As with an event, a mention pings once: when the poll goes up, or when
+    // an edit adds it.
+    let sent = upsert_message(
+        &http,
+        channel_id,
+        post.message_id.as_deref(),
+        logic::mention_line(post.mention_everyone, &post.mention_roles),
+        event_mentions(post.mention_everyone, &post.mention_roles),
+        embed,
+        button_rows(&post.buttons),
+    )
+    .await?;
+    if let Some(message) = sent {
+        let mut conn = db
+            .get()
+            .await
+            .map_err(|_| "Could not reach the database.")?;
+        logic::remember_poll_message(&mut conn, poll_id, &message.id.get().to_string()).await?;
+    }
+    Ok(())
+}
+
+/// Deletes a message whose record went, such as a deleted poll's. One that's
+/// already gone is fine.
+pub(super) async fn unpost(
+    http: &Arc<Mutex<Option<Arc<serenity::Http>>>>,
+    channel: &str,
+    message: &str,
+) -> Result<(), Error> {
+    let http = http
+        .lock()
+        .map_err(|_| "http lock")?
+        .clone()
+        .ok_or("Discord is not connected")?;
+    let (Ok(channel), Ok(message)) = (channel.parse::<u64>(), message.parse::<u64>()) else {
+        return Ok(());
+    };
+    match serenity::ChannelId::new(channel)
+        .delete_message(&http, serenity::MessageId::new(message))
+        .await
+    {
+        Err(err) if !gone(&err) => Err(err.into()),
+        _ => Ok(()),
+    }
 }
 
 fn button_rows(buttons: &[logic::PollButton]) -> Vec<serenity::CreateActionRow> {

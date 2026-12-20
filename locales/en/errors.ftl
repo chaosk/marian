@@ -34,6 +34,7 @@ err-cant-create-events = You can't create events here.
 err-no-poll-yet = There isn't a poll to change yet.
 err-poll-closed = That poll is closed.
 err-poll-day-missing = That day isn't on this poll.
+err-poll-option-missing = That option isn't on this poll.
 err-type-elsewhere = That attendance type isn't in this server's library.
 err-title-length = Give the event a title, up to 120 characters.
 err-description-length = Keep the description under 2000 characters.

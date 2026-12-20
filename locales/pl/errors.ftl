@@ -34,6 +34,7 @@ err-cant-create-events = Nie możesz tu tworzyć wydarzeń.
 err-no-poll-yet = Nie ma jeszcze ankiety do zmiany.
 err-poll-closed = Ta ankieta jest zamknięta.
 err-poll-day-missing = Tego dnia nie ma w tej ankiecie.
+err-poll-option-missing = Tej opcji nie ma w tej ankiecie.
 err-type-elsewhere = Tego typu obecności nie ma w bibliotece tego serwera.
 err-title-length = Nadaj wydarzeniu tytuł, maksymalnie 120 znaków.
 err-description-length = Opis może mieć najwyżej 2000 znaków.

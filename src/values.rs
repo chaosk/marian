@@ -164,6 +164,8 @@ text_enum! {
         FillSeries = "fill_series",
         /// Bring a user's Google Calendar up to date.
         GoogleSync = "google_sync",
+        /// Close a poll at its time; the subject is the poll.
+        ClosePoll = "close_poll",
     }
 }
 
@@ -189,6 +191,8 @@ text_enum! {
         Channel = "channel",
         /// Who sees what in a server: its calendars.
         People = "people",
+        /// A poll's closing time.
+        Poll = "poll",
     }
 }
 

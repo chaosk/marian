@@ -111,6 +111,7 @@ pub async fn mark_everything(conn: &mut Connection) -> Result<(), OpError> {
         "INSERT INTO task_marks (kind, subject_id) \
          SELECT 'guild', id FROM guilds \
          UNION ALL SELECT 'google', user_id FROM google_accounts \
+         UNION ALL SELECT 'poll', id FROM polls WHERE NOT closed \
          ON CONFLICT DO NOTHING",
     )
     .execute(conn)
@@ -299,6 +300,21 @@ pub(super) async fn perform(
             }
             Ok(tick::empty_report())
         }
+        TaskKind::ClosePoll => {
+            let mut report = tick::empty_report();
+            report.jobs = super::poll::close_due(conn, subject, now).await?;
+            if !report.jobs.is_empty() {
+                let guild: Option<i64> = schema::polls::table
+                    .find(subject)
+                    .select(schema::polls::guild_id)
+                    .first(conn)
+                    .await
+                    .optional()?;
+                report.guilds.extend(guild);
+            }
+            sync_poll(conn, subject).await?;
+            Ok(report)
+        }
         // The Google loop runs these, apart from the rest.
         TaskKind::GoogleSync => Ok(tick::empty_report()),
     }
@@ -400,6 +416,7 @@ async fn apply(
             }
         }
         MarkKind::People => note_people(conn, subject, now).await,
+        MarkKind::Poll => sync_poll(conn, subject).await,
     }
 }
 
@@ -473,6 +490,14 @@ type RunTimes = (
     DateTime<Utc>,
     Option<DateTime<Utc>>,
 );
+
+/// An open poll closes at its time; a closed or deleted one has no task.
+async fn sync_poll(conn: &mut Connection, poll_id: i64) -> Result<(), OpError> {
+    match super::poll::closing_time(conn, poll_id).await? {
+        Some((guild_id, at)) => put(conn, TaskKind::ClosePoll, poll_id, Some(guild_id), at).await,
+        None => drop_task(conn, TaskKind::ClosePoll, poll_id).await,
+    }
+}
 
 /// When a routine next needs a look: a poll to open or lock, an approval to
 /// lapse, or at most an hour while it's active. `kicked`: it was just moved

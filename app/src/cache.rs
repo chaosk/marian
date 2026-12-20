@@ -63,6 +63,8 @@ pub fn apply_change(client: QueryClient, server: &str, change: &dto::Change) {
         client.invalidate_queries_with_predicate(activity_scope(), |(s, _, _)| *s == here);
         client.invalidate_query(routines_scope(), &here);
         client.invalidate_queries_with_predicate(routine_scope(), |(s, _)| *s == here);
+        client.invalidate_query(polls_scope(), &here);
+        client.invalidate_queries_with_predicate(poll_scope(), |(s, _)| *s == here);
     };
     match change {
         dto::Change::Signups { event } => {
@@ -652,6 +654,23 @@ pub fn routines_scope() -> QueryScope<String, Result<Vec<dto::RoutineSummary>, F
 
 async fn get_routines(server: String) -> Result<Vec<dto::RoutineSummary>, Failure> {
     api::routines(&server).await
+}
+
+pub fn polls_scope() -> QueryScope<String, Result<Vec<dto::PollSummary>, Failure>> {
+    QueryScope::new(get_polls).with_invalidation_link(|id| ["s".into(), id.clone(), "polls".into()])
+}
+
+async fn get_polls(server: String) -> Result<Vec<dto::PollSummary>, Failure> {
+    api::polls(&server).await
+}
+
+pub fn poll_scope() -> QueryScope<(String, String), Result<dto::PollView, Failure>> {
+    QueryScope::new(get_poll)
+        .with_invalidation_link(|(s, id)| ["s".into(), s.clone(), "polls".into(), id.clone()])
+}
+
+async fn get_poll((server, id): (String, String)) -> Result<dto::PollView, Failure> {
+    api::poll(&server, &id).await
 }
 
 pub fn routine_scope() -> QueryScope<(String, String), Result<dto::RoutineView, Failure>> {

@@ -1597,3 +1597,12 @@ summary.tally-line:focus-visible { outline: 2px solid var(--blue); outline-offse
 .setting-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .save-state { color: var(--muted); font-size: 13px; }
 .setting-text .setting-error { margin: 4px 0 0; padding: 6px 10px; font-size: 14px; }
+
+/* Polls */
+.poll-form, .inline-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.poll-form .kicker { margin: 4px 0 6px; }
+.poll-options { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.poll-options legend { padding: 0; margin-bottom: 4px; }
+.poll-option-row { display: flex; gap: 8px; width: 100%; }
+.poll-option-row input { flex: 1; min-width: 0; }
+.poll .inline-actions { justify-content: flex-start; flex-wrap: wrap; }

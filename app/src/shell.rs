@@ -16,6 +16,7 @@ const NAV: &[(&str, &str, bool)] = &[
     ("scheduled", "Scheduled", true),
     ("/recurring", "Recurring", false),
     ("/routines", "Routines", false),
+    ("/polls", "Polls", false),
     ("/archive", "Archive", false),
     ("/presets", "Presets", false),
     ("/channels", "Channels", false),
@@ -400,6 +401,7 @@ fn Nav(base: String, counts: marian_types::Counts, manager: bool, create: bool) 
                 "scheduled" => Some(counts.scheduled),
                 "/recurring" => Some(counts.series),
                 "/routines" => Some(counts.routines),
+                "/polls" => Some(counts.polls),
                 _ => None,
             };
             let sub = *sub;

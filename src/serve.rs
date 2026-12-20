@@ -3417,7 +3417,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 16);
+        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 24);
 
         let servers = call("list_servers", json!({})).await;
         assert_eq!(servers["structuredContent"]["servers"][0]["id"], "99");
@@ -3600,6 +3600,70 @@ mod tests {
             restarted["structuredContent"]["active"], true,
             "{restarted}"
         );
+
+        // A poll goes up, takes a vote, closes, reopens, changes and goes.
+        let days_ahead = |days: i64| {
+            (Utc::now() + chrono::Duration::days(days))
+                .format("%Y-%m-%dT%H:%M")
+                .to_string()
+        };
+        let made = call(
+            "create_poll",
+            json!({ "server": "99", "title": "Snacks", "options": ["Chips", "Fruit"], "closes": days_ahead(2) }),
+        )
+        .await;
+        assert_eq!(made["isError"], false, "{made}");
+        let poll = made["structuredContent"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let at_poll = json!({ "server": "99", "poll": poll });
+        let voted = call(
+            "vote_poll",
+            json!({ "server": "99", "poll": poll, "option": "chips" }),
+        )
+        .await;
+        assert_eq!(
+            voted["structuredContent"]["options"][0]["votes"], 1,
+            "{voted}"
+        );
+        assert_eq!(voted["structuredContent"]["options"][0]["mine"], true);
+        let listed = call("list_polls", json!({ "server": "99" })).await;
+        assert_eq!(
+            listed["structuredContent"]["polls"][0]["voters"], 1,
+            "{listed}"
+        );
+        let closed = call("close_poll", at_poll.clone()).await;
+        assert_eq!(closed["structuredContent"]["closed"], true, "{closed}");
+        let late = call(
+            "vote_poll",
+            json!({ "server": "99", "poll": poll, "option": "Fruit" }),
+        )
+        .await;
+        assert_eq!(late["isError"], true, "a closed poll takes no votes");
+        let reopened = call(
+            "reopen_poll",
+            json!({ "server": "99", "poll": poll, "closes": days_ahead(5) }),
+        )
+        .await;
+        assert_eq!(reopened["structuredContent"]["closed"], false, "{reopened}");
+        let changed = call(
+            "update_poll",
+            json!({ "server": "99", "poll": poll, "options": ["Fruit", "Chips", "Cake"] }),
+        )
+        .await;
+        let options = &changed["structuredContent"]["options"];
+        assert_eq!(options[1]["label"], "Chips", "{changed}");
+        assert_eq!(options[1]["votes"], 1, "Chips kept its vote");
+        assert_eq!(options.as_array().unwrap().len(), 3);
+        let deleted = call("delete_poll", at_poll.clone()).await;
+        assert_eq!(
+            deleted["structuredContent"]["deleted"],
+            poll.as_str(),
+            "{deleted}"
+        );
+        let gone = call("get_poll", at_poll).await;
+        assert_eq!(gone["isError"], true);
 
         // The member sees the app among their connected apps and signs it out.
         let apps = |cookie: &'static str| {

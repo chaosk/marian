@@ -126,6 +126,14 @@ pub(super) fn router() -> Router<AppState> {
             "/servers/{server}/routines/{id}/decide",
             post(decide_routine),
         )
+        .route("/servers/{server}/polls", get(polls).post(create_poll))
+        .route(
+            "/servers/{server}/polls/{id}",
+            get(poll).put(update_poll).delete(delete_poll),
+        )
+        .route("/servers/{server}/polls/{id}/vote", post(vote_poll))
+        .route("/servers/{server}/polls/{id}/close", post(close_poll))
+        .route("/servers/{server}/polls/{id}/reopen", post(reopen_poll))
         .fallback(missing)
 }
 
@@ -1143,6 +1151,95 @@ async fn restart_routine(
 ) -> Reply<dto::Done> {
     change(&state, &headers, &server, async |db, v| {
         api::restart_routine(db, v, &id).await
+    })
+    .await
+}
+
+async fn polls(
+    State(state): S,
+    headers: HeaderMap,
+    Path(server): One,
+) -> Reply<Vec<dto::PollSummary>> {
+    read(&state, &headers, &server, api::polls).await
+}
+
+async fn poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+) -> Reply<dto::PollView> {
+    read(&state, &headers, &server, async |db, v| {
+        api::poll(db, v, &id).await
+    })
+    .await
+}
+
+async fn create_poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path(server): One,
+    Json(draft): Json<dto::PollDraft>,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::create_poll(db, v, &draft).await
+    })
+    .await
+}
+
+async fn update_poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+    Json(draft): Json<dto::PollDraft>,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::update_poll(db, v, &id, &draft).await
+    })
+    .await
+}
+
+async fn delete_poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::delete_poll(db, v, &id).await
+    })
+    .await
+}
+
+async fn vote_poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+    Json(vote): Json<dto::PollVote>,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::vote_poll(db, v, &id, &vote).await
+    })
+    .await
+}
+
+async fn close_poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::close_poll(db, v, &id).await
+    })
+    .await
+}
+
+async fn reopen_poll(
+    State(state): S,
+    headers: HeaderMap,
+    Path((server, id)): Two,
+    Json(reopen): Json<dto::PollReopen>,
+) -> Reply<dto::Done> {
+    change(&state, &headers, &server, async |db, v| {
+        api::reopen_poll(db, v, &id, &reopen).await
     })
     .await
 }

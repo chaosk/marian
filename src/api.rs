@@ -366,6 +366,7 @@ pub async fn server(conn: &mut Connection, viewer: &Viewer) -> Result<dto::Serve
             + store::count_status(conn, viewer.guild_id, EventStatus::Failed).await?,
         series: store::count_active_series(conn, viewer.guild_id).await?,
         routines: logic::count_active(conn, viewer.guild_id).await?,
+        polls: logic::count_open_polls(conn, viewer.guild_id).await?,
     };
     Ok(dto::Server {
         id: guild.discord_id.unwrap_or_default(),
@@ -2508,6 +2509,248 @@ pub async fn restart_routine(
     Ok(Outcome {
         jobs,
         ..Outcome::ok()
+    })
+}
+
+/// A poll in the viewer's server, in a channel they can see.
+async fn poll_here(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+) -> Result<logic::Poll, OpError> {
+    let id = logic::poll_in_guild(conn, viewer.guild_id, public_id).await?;
+    let poll = logic::must_poll(conn, id).await?;
+    if !sight(conn, viewer).await?.sees_channel(poll.channel_id) {
+        return Err(OpError::NotFound);
+    }
+    Ok(poll)
+}
+
+/// The server's polls in channels the viewer can see: the open ones first.
+pub async fn polls(
+    conn: &mut Connection,
+    viewer: &Viewer,
+) -> Result<Vec<dto::PollSummary>, OpError> {
+    let sight = sight(conn, viewer).await?;
+    let mut rows = Vec::new();
+    for poll in logic::guild_polls(conn, viewer.guild_id).await? {
+        if !sight.sees_channel(poll.channel_id) {
+            continue;
+        }
+        let tally = logic::poll_tally(conn, poll.id).await?;
+        rows.push(dto::PollSummary {
+            id: poll.public_id.to_string(),
+            title: poll.title.clone(),
+            channel: channel_name(conn, poll.channel_id).await?,
+            closes_at: poll.closes_at,
+            closed: !poll.open_at(Utc::now()),
+            voters: voter_count(&tally),
+            choices: tally
+                .iter()
+                .map(|row| dto::PollChoice {
+                    label: row.option.label.clone(),
+                    votes: row.voters.len() as i64,
+                })
+                .collect(),
+        });
+    }
+    Ok(rows)
+}
+
+async fn channel_name(conn: &mut Connection, channel_id: i64) -> Result<String, OpError> {
+    Ok(store::channel(conn, channel_id)
+        .await?
+        .map(|channel| channel.name)
+        .unwrap_or_default())
+}
+
+fn voter_count(tally: &[logic::Tally]) -> i64 {
+    let mut people: Vec<i64> = tally
+        .iter()
+        .flat_map(|row| row.voter_ids.iter().copied())
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    people.len() as i64
+}
+
+pub async fn poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+) -> Result<dto::PollView, OpError> {
+    let poll = poll_here(conn, viewer, public_id).await?;
+    let tally = logic::poll_tally(conn, poll.id).await?;
+    let open = poll.open_at(Utc::now());
+    let created_by = match poll.created_by {
+        Some(id) => store::membership(conn, id)
+            .await?
+            .map(|member| member.name)
+            .unwrap_or_default(),
+        None => String::new(),
+    };
+    Ok(dto::PollView {
+        id: poll.public_id.to_string(),
+        title: poll.title.clone(),
+        description: poll.description.clone(),
+        channel: channel_name(conn, poll.channel_id).await?,
+        channel_id: ids::public::channel(conn, poll.channel_id).await?,
+        closes_at: poll.closes_at,
+        closed: !open,
+        multiple: poll.multiple,
+        mention_everyone: poll.mention_everyone,
+        mention_role_ids: ids::public::roles(conn, &poll.mention_role_ids).await?,
+        restrict_role_ids: ids::public::roles(conn, &poll.restrict_role_ids).await?,
+        voters: voter_count(&tally),
+        options: tally
+            .iter()
+            .map(|row| dto::PollOptionView {
+                id: row.option.public_id.to_string(),
+                label: row.option.label.clone(),
+                votes: row.voters.len() as i64,
+                voters: row.voters.clone(),
+                mine: row.voter_ids.contains(&viewer.membership_id),
+            })
+            .collect(),
+        created_by,
+        posted: poll.discord_message_id.is_some(),
+        can_manage: logic::can_manage_poll(conn, &poll, viewer.membership_id).await?,
+        can_vote: open && logic::may_vote_poll(conn, &poll, viewer.membership_id).await?,
+    })
+}
+
+async fn poll_input(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    draft: &dto::PollDraft,
+    poll_id: Option<i64>,
+) -> Result<logic::PollInput, OpError> {
+    let tz = zone(conn, viewer.guild_id).await?;
+    let mut options = Vec::new();
+    for option in &draft.options {
+        let id = match (&option.id, poll_id) {
+            (Some(public), Some(poll_id)) => {
+                Some(logic::option_on_poll(conn, poll_id, public).await?)
+            }
+            _ => None,
+        };
+        options.push(logic::PollOptionInput {
+            id,
+            label: option.label.clone(),
+        });
+    }
+    Ok(logic::PollInput {
+        channel_id: channel_seen(conn, viewer, &draft.channel_id).await?,
+        title: draft.title.clone(),
+        description: draft.description.clone(),
+        closes_at: local_instant(draft.closes_local, tz)?,
+        multiple: draft.multiple,
+        options,
+        mention_everyone: draft.mention_everyone,
+        mention_role_ids: ids::public::role_ids(conn, viewer.guild_id, &draft.mention_role_ids)
+            .await?,
+        restrict_role_ids: ids::public::role_ids(conn, viewer.guild_id, &draft.restrict_role_ids)
+            .await?,
+    })
+}
+
+pub async fn create_poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    draft: &dto::PollDraft,
+) -> Result<Outcome, OpError> {
+    let input = poll_input(conn, viewer, draft, None).await?;
+    let (_, public_id, jobs) = logic::create_poll(
+        conn,
+        viewer.guild_id,
+        viewer.membership_id,
+        &input,
+        Utc::now(),
+    )
+    .await?;
+    let location = path(conn, viewer, &format!("/polls/{public_id}")).await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok().at(location)
+    })
+}
+
+pub async fn update_poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+    draft: &dto::PollDraft,
+) -> Result<Outcome, OpError> {
+    let poll = poll_here(conn, viewer, public_id).await?;
+    let mut input = poll_input(conn, viewer, draft, Some(poll.id)).await?;
+    // A posted poll's channel can't change, so one the viewer can't pick any
+    // more is still fine as it is.
+    if draft.channel_id == ids::public::channel(conn, poll.channel_id).await? {
+        input.channel_id = poll.channel_id;
+    }
+    let jobs = logic::update_poll(conn, poll.id, viewer.membership_id, &input, Utc::now()).await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok()
+    })
+}
+
+pub async fn vote_poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+    vote: &dto::PollVote,
+) -> Result<Outcome, OpError> {
+    let poll = poll_here(conn, viewer, public_id).await?;
+    let option = logic::option_on_poll(conn, poll.id, &vote.option).await?;
+    let jobs = logic::cast_poll(conn, poll.id, option, viewer.membership_id, Utc::now()).await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok()
+    })
+}
+
+pub async fn close_poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+) -> Result<Outcome, OpError> {
+    let poll = poll_here(conn, viewer, public_id).await?;
+    let jobs = logic::close_poll(conn, poll.id, viewer.membership_id, Utc::now()).await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok()
+    })
+}
+
+pub async fn reopen_poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+    reopen: &dto::PollReopen,
+) -> Result<Outcome, OpError> {
+    let poll = poll_here(conn, viewer, public_id).await?;
+    let tz = zone(conn, viewer.guild_id).await?;
+    let closes_at = local_instant(reopen.closes_local, tz)?;
+    let jobs =
+        logic::reopen_poll(conn, poll.id, viewer.membership_id, closes_at, Utc::now()).await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok()
+    })
+}
+
+pub async fn delete_poll(
+    conn: &mut Connection,
+    viewer: &Viewer,
+    public_id: &str,
+) -> Result<Outcome, OpError> {
+    let poll = poll_here(conn, viewer, public_id).await?;
+    let jobs = logic::delete_poll(conn, poll.id, viewer.membership_id).await?;
+    let location = path(conn, viewer, "/polls").await?;
+    Ok(Outcome {
+        jobs,
+        ..Outcome::ok().at(location)
     })
 }
 

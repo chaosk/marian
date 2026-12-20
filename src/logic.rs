@@ -8,6 +8,7 @@ mod event;
 mod library;
 mod lifecycle;
 mod model;
+mod poll;
 mod routine;
 mod schedule;
 mod series;
@@ -47,6 +48,13 @@ pub use model::{
     ButtonRole, ButtonTone, DiscordButton, DiscordField, DiscordView, EventExtras, EventInput,
     OptionInput, PresetInput, ReminderInput, RepeatSpec, SaveAction, SeriesTemplate, TickReport,
     TypeInput,
+};
+pub use poll::{
+    OptionInput as PollOptionInput, Poll, PollInput, PollOption, PollPost, Tally,
+    can_manage as can_manage_poll, cast_poll, close_poll, count_open_polls, create_poll,
+    delete_poll, guild_polls, leaders as poll_leaders, may_vote as may_vote_poll, must_poll,
+    option_on_poll, poll_button, poll_in_guild, poll_post, remember_poll_message, reopen_poll,
+    tally as poll_tally, update_poll,
 };
 pub use routine::{
     ApprovalPost, DayCheck, PollButton, RoutineEffect, RoutinePost, RoutineSummary, RoutineView,
