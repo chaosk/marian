@@ -820,16 +820,21 @@ pub async fn poll_post(conn: &mut Connection, poll_id: i64) -> Result<Option<Pol
         .collect();
     let status = if open {
         let when = if settings.localize_time {
-            format!("<t:{}:R>", poll.closes_at.timestamp())
+            {
+                // The date in full, then how far off, each in the reader's own zone.
+                let at = poll.closes_at.timestamp();
+                format!("<t:{at}:F> (<t:{at}:R>)")
+            }
         } else {
             crate::i18n::format_when(lang, poll.closes_at, tz, settings.hour_24)
         };
-        let pick = if poll.multiple {
-            crate::tr!(lang, "poll-pick-many")
+        let closes = crate::tr!(lang, "poll-closes", when = when);
+        // Several choices is the usual; only one choice needs saying.
+        if poll.multiple {
+            closes
         } else {
-            crate::tr!(lang, "poll-pick-one")
-        };
-        format!("{pick} {}", crate::tr!(lang, "poll-closes", when = when))
+            format!("{} {closes}", crate::tr!(lang, "poll-pick-one"))
+        }
     } else {
         let leading = leaders(&rows);
         match leading.as_slice() {

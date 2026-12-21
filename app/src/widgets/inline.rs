@@ -23,7 +23,7 @@ fn editable(event: &dto::Event) -> bool {
         )
 }
 
-pub(super) fn pencil() -> impl IntoView {
+pub(crate) fn pencil() -> impl IntoView {
     view! {
         <svg class="pencil" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
@@ -31,7 +31,7 @@ pub(super) fn pencil() -> impl IntoView {
     }
 }
 
-pub(super) fn escape(ev: &leptos::ev::KeyboardEvent) -> bool {
+pub(crate) fn escape(ev: &leptos::ev::KeyboardEvent) -> bool {
     ev.key() == "Escape"
 }
 
@@ -449,7 +449,7 @@ fn preview(event: &mut dto::Event, patch: &dto::EventPatch, clock: Option<Clock>
 }
 
 /// Focuses a field each time it appears.
-pub(super) fn focus_when_shown<E>(node: NodeRef<E>)
+pub(crate) fn focus_when_shown<E>(node: NodeRef<E>)
 where
     E: leptos::html::ElementType + 'static,
     E::Output: std::ops::Deref<Target = leptos::web_sys::HtmlElement> + Clone + 'static,
@@ -1462,7 +1462,7 @@ pub fn EventDescription(key: (String, String), event: dto::Event) -> impl IntoVi
 
 /// Whether a click landed inside an element matching `selector`.
 #[cfg(feature = "hydrate")]
-pub(super) fn clicked_inside(ev: &leptos::ev::MouseEvent, selector: &str) -> bool {
+pub(crate) fn clicked_inside(ev: &leptos::ev::MouseEvent, selector: &str) -> bool {
     use wasm_bindgen::JsCast;
     ev.target()
         .and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
@@ -1471,7 +1471,7 @@ pub(super) fn clicked_inside(ev: &leptos::ev::MouseEvent, selector: &str) -> boo
 }
 
 #[cfg(not(feature = "hydrate"))]
-pub(super) fn clicked_inside(_: &leptos::ev::MouseEvent, _: &str) -> bool {
+pub(crate) fn clicked_inside(_: &leptos::ev::MouseEvent, _: &str) -> bool {
     false
 }
 
@@ -2038,7 +2038,7 @@ pub(crate) fn role_names(roles: &[dto::Role], ids: &[String]) -> Vec<String> {
 }
 
 /// Role names on one line, separated by commas, so a long list wraps instead of growing tall.
-fn name_lines(names: Vec<String>, empty: &'static str) -> impl IntoView {
+pub(crate) fn name_lines(names: Vec<String>, empty: &'static str) -> impl IntoView {
     if names.is_empty() {
         return view! { <span class="muted">{empty}</span> }.into_any();
     }

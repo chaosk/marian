@@ -610,6 +610,8 @@ button:disabled,
 .editable-desc > .md, .editable-desc > p { padding-right: 36px; }
 .desc-edit { position: absolute; top: 10px; right: 10px; }
 .desc-edit .pencil { width: 20px; height: 20px; }
+/* A pencil on a button of its own, with nothing else to point at. */
+.options-edit .pencil { opacity: 1; width: 20px; height: 20px; }
 .desc-form { display: flex; flex-direction: column; gap: 8px; }
 .desc-form textarea { resize: vertical; min-height: 8rem; }
 .desc-form .meta { margin: 0; }
@@ -656,6 +658,7 @@ button:disabled,
 .event-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .event-main h2, .section-head h2 { font-size: 22px; margin: 0; }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.section-side { display: flex; align-items: center; gap: 8px; }
 .event-desc {
   background: var(--paper-2);
   border: 1px solid var(--line);
@@ -1599,7 +1602,7 @@ summary.tally-line:focus-visible { outline: 2px solid var(--blue); outline-offse
 .setting-text .setting-error { margin: 4px 0 0; padding: 6px 10px; font-size: 14px; }
 
 /* Polls */
-.poll-form, .inline-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.poll-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .poll-form .kicker { margin: 4px 0 6px; }
 .poll-options { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .poll-options legend { padding: 0; margin-bottom: 4px; }
