@@ -117,7 +117,7 @@ fn layout(
     }
 }
 
-fn localize_note(server: &dto::Server) -> &'static str {
+pub(super) fn localize_note(server: &dto::Server) -> &'static str {
     if server.localize_time {
         "Members see this time in their own zone on Discord."
     } else {

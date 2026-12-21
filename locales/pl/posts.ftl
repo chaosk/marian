@@ -42,7 +42,6 @@ poll-expired = Nikt nie potwierdził terminu **{ $day }** na czas, więc w tym t
 # Ankieta utworzona osobno, nie przez rutynę.
 # $when to odliczanie, np. „za 3 godziny”, albo dzień i godzina.
 poll-closes = Koniec głosowania: { $when }.
-poll-pick-many = Wybierz wszystkie, które ci pasują.
 poll-pick-one = Wybierz jedną.
 poll-closed-won = Głosowanie zakończone. **{ $option }** wygrywa z { $count } { $count ->
     [one] głosem
