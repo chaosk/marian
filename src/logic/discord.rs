@@ -2253,9 +2253,9 @@ mod tests {
             INSERT INTO routines (id, public_id, guild_id, template_id, prompt, start_minutes, poll_weekday,
               poll_minutes, lock_weekday, lock_minutes, days_json, created_at)
               VALUES (1, '01900000-0000-7000-8000-000000000031', 1, 1, '', 1140, 6, 600, 1, 1080, '{3}', '2026-10-01T00:00:00Z');
-            INSERT INTO routine_runs (routine_id, opens_at, locks_at, status, days_json, event_id, discord_message_id,
+            INSERT INTO routine_runs (routine_id, opens_at, locks_at, status, event_id, discord_message_id,
               results_message_id, created_at)
-              VALUES (1, '2026-10-11T10:00:00Z', '2026-10-13T18:00:00Z', 'locked', '{3}', 2, '20', '21', '2026-10-11T10:00:00Z');
+              VALUES (1, '2026-10-11T10:00:00Z', '2026-10-13T18:00:00Z', 'locked', 2, '20', '21', '2026-10-11T10:00:00Z');
             ",
         )
         .await.unwrap();
