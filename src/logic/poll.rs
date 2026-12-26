@@ -787,8 +787,12 @@ pub async fn remember_poll_message(
 
 /// What the poll's Discord message says: its options with who voted, and
 /// buttons while it's open; the results once it's closed. None when its
-/// channel isn't on Discord yet.
-pub async fn poll_post(conn: &mut Connection, poll_id: i64) -> Result<Option<PollPost>, OpError> {
+/// channel isn't on Discord yet. `now` decides whether it's still open.
+pub async fn poll_post(
+    conn: &mut Connection,
+    poll_id: i64,
+    now: DateTime<Utc>,
+) -> Result<Option<PollPost>, OpError> {
     let poll = must_poll(conn, poll_id).await?;
     let Some(channel) = store::channel(conn, poll.channel_id).await? else {
         return Ok(None);
@@ -801,7 +805,7 @@ pub async fn poll_post(conn: &mut Connection, poll_id: i64) -> Result<Option<Pol
     let settings = store::settings(conn, poll.guild_id).await?;
     let lang = settings.language;
     let rows = tally(conn, poll.id).await?;
-    let open = poll.open_at(Utc::now());
+    let open = poll.open_at(now);
     let fields = rows
         .iter()
         .map(|row| DiscordField {
@@ -1017,7 +1021,7 @@ mod tests {
         );
         assert_eq!(rows[0].voters, vec!["June", "Ollie"]);
 
-        let post = poll_post(&mut conn, id).await.unwrap().unwrap();
+        let post = poll_post(&mut conn, id, now).await.unwrap().unwrap();
         assert_eq!(post.buttons.len(), 3);
         assert!(post.body.starts_with("For game night."), "{}", post.body);
 
@@ -1034,7 +1038,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(refused.to_string(), "That poll is closed.");
-        let post = poll_post(&mut conn, id).await.unwrap().unwrap();
+        let post = poll_post(&mut conn, id, at(22, 19)).await.unwrap().unwrap();
         assert!(post.buttons.is_empty(), "the results have no buttons");
         assert!(post.body.contains("**Chips**"), "{}", post.body);
         assert!(post.title.contains("Snacks"));

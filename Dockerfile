@@ -13,7 +13,7 @@ COPY rust-toolchain.toml .
 RUN chmod +x /usr/local/bin/musl-cc \
     && rustup toolchain install \
     && rustup target add x86_64-unknown-linux-musl \
-    && cargo install cargo-leptos --locked --version 0.3.11 --debug
+    && cargo install cargo-leptos --locked --version 0.3.14 --debug
 ENV CC_x86_64_unknown_linux_musl=/usr/local/bin/musl-cc
 COPY . .
 # A branch build passes the commit hash. A tag build passes the version number.
