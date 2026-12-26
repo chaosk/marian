@@ -514,7 +514,7 @@ pub(super) async fn push_poll(
             .get()
             .await
             .map_err(|_| "Could not reach the database.")?;
-        logic::poll_post(&mut conn, poll_id).await?
+        logic::poll_post(&mut conn, poll_id, chrono::Utc::now()).await?
     };
     let Some(post) = post else {
         return Ok(());
