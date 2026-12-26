@@ -109,9 +109,10 @@ jobs:
       # source took minutes and ran the runner out of disk.
       - name: cargo-leptos
         env:
-          # Keep in step with the Dockerfile's cargo install --version.
+          # Keep in step with the Dockerfile's cargo install --version. SHA256 is
+          # the release's own .sha256 file for the x86_64-unknown-linux-gnu tarball.
           VERSION: 0.3.14
-          SHA256: 1c9cf0e1e3ffae6c8b58d29281d949dab560cea613b80d361f323f93071df7c8
+          SHA256: 469f02126c31c48d281d65bd095d518e8e99ac424685a170f1b9b551e36e764c
         run: |
           name=cargo-leptos-x86_64-unknown-linux-gnu
           curl -fsSL -o "$RUNNER_TEMP/$name.tar.gz" \
