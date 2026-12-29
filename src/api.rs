@@ -822,7 +822,11 @@ pub async fn events(
     .filter(|event| to_day.is_none_or(|to| event.starts_at < to))
     .filter(|event| q.is_empty() || event.title.to_lowercase().contains(&q))
     .collect();
-    if query.when == Some(dto::EventWhen::Past) {
+    // What's over reads newest first: past events, and the archive, which holds
+    // only what has been put away.
+    let archive =
+        series_id.is_none() && statuses.is_empty() && query.view == dto::EventView::Archive;
+    if query.when == Some(dto::EventWhen::Past) || archive {
         events.reverse();
     }
     let per_page = query.limit.unwrap_or(PER_PAGE).clamp(1, 100);
@@ -3295,6 +3299,12 @@ mod tests {
         add("next raid", EventStatus::Posted, now + Duration::days(2)).await;
         add("plan", EventStatus::Draft, now + Duration::days(5)).await;
         add("queued", EventStatus::Scheduled, now + Duration::days(9)).await;
+        add(
+            "called off",
+            EventStatus::Cancelled,
+            now + Duration::days(12),
+        )
+        .await;
         let titles = async |conn: &mut Connection, query: dto::EventQuery| -> Vec<String> {
             events(
                 conn,
@@ -3330,6 +3340,22 @@ mod tests {
             titles(&mut conn, past).await,
             ["last raid", "old raid"],
             "newest first"
+        );
+        let archive = dto::EventQuery {
+            view: dto::EventView::Archive,
+            ..Default::default()
+        };
+        let archived: Vec<String> = events(&mut conn, &viewer, &archive)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|event| event.title)
+            .collect();
+        assert_eq!(
+            archived,
+            ["called off", "old raid"],
+            "the archive is newest first"
         );
         let warsaw: Tz = "Europe/Warsaw".parse().unwrap();
         let day = |at: DateTime<Utc>| at.with_timezone(&warsaw).date_naive();
