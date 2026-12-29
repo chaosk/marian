@@ -262,6 +262,7 @@ pub enum EventView {
     Drafts,
     /// Scheduled posts, including ones that failed to post.
     Queued,
+    /// Archived, cancelled and skipped events. Listed newest first.
     Archive,
     All,
 }
