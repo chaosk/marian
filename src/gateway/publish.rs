@@ -168,6 +168,13 @@ pub(super) async fn post_event(
     if !buttons.is_empty() {
         rows.push(serenity::CreateActionRow::Buttons(buttons));
     }
+    // The thread's copy of the buttons, while there's something to press: a
+    // finished event keeps only its link to the web.
+    let thread_rows = view
+        .buttons
+        .iter()
+        .any(|button| !matches!(button.role, logic::ButtonRole::Web(_)))
+        .then(|| rows.clone());
     // Discord notifies @everyone and roles only from the message text, not the embed.
     // An edit notifies a mention only when that mention is new, so signup refreshes
     // of an unchanged line do not ping again.
@@ -247,6 +254,89 @@ pub(super) async fn post_event(
         tracing::warn!("could not purge the event channel: {err}");
     }
     rename_thread(db, &http, event_id).await;
+    sync_thread_buttons(db, &http, event_id, thread_rows).await;
+    Ok(())
+}
+
+/// Keeps the buttons message in an event's thread in step with the post.
+/// Inside its own thread, Discord shows the post greyed out, buttons and all,
+/// so the thread carries the same buttons in a message of its own. With none
+/// to press, the message is taken down. Like the thread's name, this is
+/// best effort: the post is what matters.
+async fn sync_thread_buttons(
+    db: &store::Db,
+    http: &serenity::Http,
+    event_id: i64,
+    rows: Option<Vec<serenity::CreateActionRow>>,
+) {
+    if let Err(err) = thread_buttons(db, http, event_id, rows).await {
+        tracing::warn!("could not update the buttons in event {event_id}'s thread: {err}");
+    }
+}
+
+async fn thread_buttons(
+    db: &store::Db,
+    http: &serenity::Http,
+    event_id: i64,
+    rows: Option<Vec<serenity::CreateActionRow>>,
+) -> Result<(), Error> {
+    let (thread, message) = {
+        let mut conn = db
+            .get()
+            .await
+            .map_err(|_| "Could not reach the database.")?;
+        (
+            store::thread_discord_id(&mut conn, event_id).await?,
+            store::thread_buttons_message_id(&mut conn, event_id).await?,
+        )
+    };
+    let Some(thread) = thread.and_then(|id| id.parse::<u64>().ok()) else {
+        return Ok(());
+    };
+    let thread = serenity::ChannelId::new(thread);
+    let message = message
+        .and_then(|id| id.parse::<u64>().ok())
+        .map(serenity::MessageId::new);
+    let Some(rows) = rows else {
+        if let Some(message) = message {
+            match thread.delete_message(http, message).await {
+                Ok(()) => {}
+                Err(err) if gone(&err) => {}
+                Err(err) => return Err(err.into()),
+            }
+            let mut conn = db
+                .get()
+                .await
+                .map_err(|_| "Could not reach the database.")?;
+            store::set_thread_buttons_message_id(&mut conn, event_id, None).await?;
+        }
+        return Ok(());
+    };
+    if let Some(message) = message {
+        // Only a message that's gone is posted again: one in an archived
+        // thread stays as it is rather than reopen the thread.
+        match thread
+            .edit_message(
+                http,
+                message,
+                serenity::EditMessage::new().components(rows.clone()),
+            )
+            .await
+        {
+            Ok(_) => return Ok(()),
+            Err(err) if gone(&err) => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    let sent = thread
+        .send_message(http, serenity::CreateMessage::new().components(rows))
+        .await?;
+    let mut conn = db
+        .get()
+        .await
+        .map_err(|_| "Could not reach the database.")?;
+    store::set_thread_buttons_message_id(&mut conn, event_id, Some(&sent.id.get().to_string()))
+        .await?;
     Ok(())
 }
 
@@ -831,6 +921,8 @@ async fn thread_on_message(
         .await
         .map_err(|_| "Could not reach the database.")?;
     store::set_thread_discord_id(&mut conn, event_id, &name, &thread_id.to_string()).await?;
+    // Updating the post gives the new thread its copy of the buttons.
+    crate::jobs::save(&mut conn, &[crate::jobs::DiscordJob::sync(event_id)]).await?;
     Ok(thread_id)
 }
 

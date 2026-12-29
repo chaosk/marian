@@ -659,7 +659,10 @@ pub async fn detach_discord_posts(conn: &mut Connection, event_ids: &[i64]) -> R
         .execute(conn)
         .await?;
     diesel::update(schema::threads::table.filter(schema::threads::event_id.eq_any(event_ids)))
-        .set(schema::threads::discord_id.eq(None::<String>))
+        .set((
+            schema::threads::discord_id.eq(None::<String>),
+            schema::threads::buttons_message_id.eq(None::<String>),
+        ))
         .execute(conn)
         .await?;
     Ok(())
@@ -1733,6 +1736,49 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(thread_rename(&mut conn, 1).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_threads_buttons_message_belongs_to_that_thread() {
+        let mut conn = store::open_memory().await.unwrap();
+        conn.batch_execute(
+            "
+            INSERT INTO guilds (id, name, timezone, discord_id) VALUES (1, 'Guild', 'UTC', '4242');
+            INSERT INTO settings (guild_id) VALUES (1);
+            INSERT INTO channels (id, guild_id, name, kind, discord_id) VALUES (1, 1, 'events', 'text', '100');
+            INSERT INTO events (
+              id, public_id, guild_id, channel_id, title, starts_at, duration_minutes,
+              status, created_at, updated_at, discord_message_id
+            ) VALUES (1, '01900000-0000-7000-8000-000000000052', 1, 1, 'Raid night', '2030-01-10T19:00:00Z', 60,
+              'posted', '2026-10-13T00:00:00Z', '2026-10-13T00:00:00Z', '55');
+            ",
+        )
+        .await
+        .unwrap();
+        let buttons =
+            async |conn: &mut Connection| store::thread_buttons_message_id(conn, 1).await.unwrap();
+        assert_eq!(buttons(&mut conn).await, None, "no thread yet");
+        store::set_thread_discord_id(&mut conn, 1, "Raid night", "900")
+            .await
+            .unwrap();
+        store::set_thread_buttons_message_id(&mut conn, 1, Some("901"))
+            .await
+            .unwrap();
+        assert_eq!(buttons(&mut conn).await.as_deref(), Some("901"));
+
+        // A thread opened again starts without one.
+        store::set_thread_discord_id(&mut conn, 1, "Raid night", "910")
+            .await
+            .unwrap();
+        assert_eq!(buttons(&mut conn).await, None, "a new thread");
+
+        // A post taken off Discord takes its thread's buttons with it.
+        store::set_thread_buttons_message_id(&mut conn, 1, Some("911"))
+            .await
+            .unwrap();
+        detach_discord_posts(&mut conn, &[1]).await.unwrap();
+        assert_eq!(buttons(&mut conn).await, None, "detached");
+        assert_eq!(store::thread_discord_id(&mut conn, 1).await.unwrap(), None);
     }
 
     #[tokio::test]
