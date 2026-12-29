@@ -2472,6 +2472,34 @@ pub async fn thread_discord_id(
         .flatten())
 }
 
+/// The message in an event's thread that carries the post's buttons, if one
+/// was posted.
+pub async fn thread_buttons_message_id(
+    conn: &mut Connection,
+    event_id: i64,
+) -> Result<Option<String>, OpError> {
+    Ok(schema::threads::table
+        .filter(schema::threads::event_id.eq(event_id))
+        .select(schema::threads::buttons_message_id)
+        .first(conn)
+        .await
+        .optional()?
+        .flatten())
+}
+
+/// Remembers the thread's buttons message, or forgets it with None.
+pub async fn set_thread_buttons_message_id(
+    conn: &mut Connection,
+    event_id: i64,
+    message_id: Option<&str>,
+) -> Result<(), OpError> {
+    diesel::update(schema::threads::table.filter(schema::threads::event_id.eq(event_id)))
+        .set(schema::threads::buttons_message_id.eq(message_id))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Remembers an event's Discord thread, whether or not Marian kept a row for it yet.
 pub async fn set_thread_discord_id(
     conn: &mut Connection,
@@ -2490,6 +2518,8 @@ pub async fn set_thread_discord_id(
         .set((
             schema::threads::name.eq(name),
             schema::threads::discord_id.eq(discord_id),
+            // A buttons message belongs to the thread it was posted in.
+            schema::threads::buttons_message_id.eq(None::<String>),
         ))
         .execute(conn)
         .await?;
@@ -3497,6 +3527,7 @@ mod tests {
                 "20261125120000".to_string(),
                 "20261220120000".to_string(),
                 "20261221120000".to_string(),
+                "20261229120000".to_string(),
             ]
         );
     }
@@ -3923,7 +3954,7 @@ mod tests {
 
         // And back down, the votes are the run's again.
         let (mut conn, ()) = with_harness(conn, |conn| {
-            conn.revert_last_migration(MIGRATIONS).unwrap();
+            while conn.revert_last_migration(MIGRATIONS).unwrap().to_string() != "20261221120000" {}
         })
         .await
         .unwrap();

@@ -300,6 +300,7 @@ diesel::table! {
         event_id -> BigInt,
         name -> Text,
         discord_id -> Nullable<Text>,
+        buttons_message_id -> Nullable<Text>,
     }
 }
 
